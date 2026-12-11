@@ -20,5 +20,6 @@
 .vscode/
 .runtime/
 .secrets/
+graphify-out/
 **/__pycache__/
 *.pyc
