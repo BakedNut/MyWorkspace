@@ -103,7 +103,9 @@ export class ApiError extends Error {
       | "READ_ONLY"
       | "NETWORK"
       | "NOT_FOUND"
-      | "CONFLICT",
+      | "CONFLICT"
+      | "SYNC_IN_PROGRESS"
+      | "CSRF",
     public readonly retryAfterMs?: number,
   ) {
     super(message);

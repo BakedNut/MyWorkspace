@@ -46,6 +46,24 @@ it("통신 실패를 표시하고 인증 만료 시 화면에 알린다", async 
   window.removeEventListener("myworkspace:unauthorized", handler);
 });
 
+it("동기화 진행 중과 CSRF 재시도 실패의 오류 코드를 그대로 전달한다", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("/auth/csrf"))
+      return new Response(JSON.stringify({ token: "token", headerName: "X-CSRF-TOKEN" }));
+    if (url.endsWith("/calendar/icloud/sync"))
+      return new Response(
+        JSON.stringify({ code: "SYNC_IN_PROGRESS", message: "동기화가 진행 중입니다." }),
+        { status: 409 },
+      );
+    return new Response(JSON.stringify({ code: "CSRF", message: "요청을 확인하지 못했습니다." }), {
+      status: 403,
+    });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await expect(restApi.calendar.syncICloud()).rejects.toMatchObject({ code: "SYNC_IN_PROGRESS" });
+  await expect(request("/timetable", "PUT", {})).rejects.toMatchObject({ code: "CSRF" });
+});
+
 it("128KiB를 넘는 유효한 보드는 전송 전에 조정 방법을 안내한다", async () => {
   const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
