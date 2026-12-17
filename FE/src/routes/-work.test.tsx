@@ -67,13 +67,17 @@ it("30분 단위가 아닌 값은 저장하지 않는다", async () => {
 it("기본 시간 채우기는 확인 후 덮어쓰고 공휴일은 0으로 둔다", async () => {
   setup();
   const october = await screen.findByRole("article", { name: "2026년 10월" });
+  // 기본 시간은 상단에서 한 번만 고친다.
+  fireEvent.change(screen.getByLabelText("학기 중 화요일 기본 시간"), { target: { value: "2" } });
   const fill = within(october).getByRole("button", { name: "기본 시간 채우기" });
   await waitFor(() => expect(fill).toBeEnabled());
   fireEvent.click(fill);
   expect(save).not.toHaveBeenCalled();
   fireEvent.click(within(october).getByRole("button", { name: "덮어쓰기" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved().defaults).toEqual([3.5, 2, 6.5, 3.5, 7, 0, 0]);
   expect(lastSaved().hours["2026-10-05"]).toBe(3.5);
+  expect(lastSaved().hours["2026-10-06"]).toBe(2);
   expect(lastSaved().hours["2026-10-09"]).toBe(0);
 });
 
@@ -179,8 +183,10 @@ it("방학 시작 주를 달 중간으로 옮기면 그 전 주간만 월 상한
   // 12월 1~2째 주(12/1~12/13) 39h만 상한 대상이라 12월 인정 시간은 85h 그대로다.
   const december = await screen.findByRole("article", { name: "2026년 12월" });
   expect(within(december).getByText("12/14부터 방학")).toBeInTheDocument();
-  expect(within(december).getByText("학기 중 기본 시간")).toBeInTheDocument();
-  expect(within(december).getByText("방학 기본 시간")).toBeInTheDocument();
+  expect(within(december).queryByText("학기 중 기본 시간")).not.toBeInTheDocument();
+  const defaults = screen.getByRole("region", { name: "요일별 기본 시간" });
+  expect(within(defaults).getByText("학기 중 기본 시간")).toBeInTheDocument();
+  expect(within(defaults).getByText("방학 기본 시간")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved().vacationStart).toBe("2026-12-14");
   expect(screen.getByText("556h")).toBeInTheDocument();

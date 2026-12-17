@@ -245,6 +245,8 @@ function PlanView({
         ))}
       </dl>
 
+      <DefaultHours plan={plan} onChange={onChange} />
+
       <section aria-labelledby="work-summary" className="mt-8">
         <h2 id="work-summary" className="text-xl font-semibold">
           {plan.name} 학기 기획표
@@ -320,14 +322,7 @@ function PlanView({
 
       <section aria-label="월별 근로 달력" className="mt-10 grid grid-cols-1 gap-6 xl:grid-cols-2">
         {plan.months.map((m) => (
-          <MonthCard
-            key={m.month}
-            plan={plan}
-            month={m}
-            holidays={holidays}
-            onMonth={setMonth}
-            onPlan={onChange}
-          />
+          <MonthCard key={m.month} plan={plan} month={m} holidays={holidays} onPlan={onChange} />
         ))}
       </section>
     </>
@@ -366,17 +361,61 @@ function WeekCell({
   );
 }
 
+/** 요일별 기본 시간은 계획에 한 번만 정하고, 달마다 ‘기본 시간 채우기’로 쓴다. */
+function DefaultHours({ plan, onChange }: { plan: WorkPlan; onChange(plan: WorkPlan): void }) {
+  const rows = [
+    plan.start < plan.vacationStart && { key: "defaults", label: "학기 중" },
+    plan.vacationStart <= plan.end && { key: "vacationDefaults", label: "방학" },
+  ].filter((r): r is { key: "defaults" | "vacationDefaults"; label: string } => !!r);
+  return (
+    <section
+      aria-labelledby="work-defaults"
+      className="mt-6 rounded-xl border bg-card p-4 shadow-sm"
+    >
+      <h2 id="work-defaults" className="font-semibold">
+        요일별 기본 시간
+      </h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        월 카드의 ‘기본 시간 채우기’가 방학 전 날짜는 학기 중, 방학 날짜는 방학 기본 시간으로
+        채웁니다.
+      </p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        {rows.map((row) => (
+          <fieldset key={row.key}>
+            <legend className="text-sm font-medium">{row.label} 기본 시간</legend>
+            <div className="mt-1 grid grid-cols-7 gap-1">
+              {DAYS.map((d, i) => (
+                <label key={d} className="text-center text-xs text-muted-foreground">
+                  <span className={dayColor(i)}>{d}</span>
+                  <HoursInput
+                    ariaLabel={`${row.label} ${d}요일 기본 시간`}
+                    value={plan[row.key][i]}
+                    onChange={(v) =>
+                      onChange({
+                        ...plan,
+                        [row.key]: plan[row.key].map((x, j) => (j === i ? (v ?? 0) : x)),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function MonthCard({
   plan,
   month,
   holidays,
-  onMonth,
   onPlan,
 }: {
   plan: WorkPlan;
   month: WorkMonth;
   holidays: Map<DateKey, string> | undefined;
-  onMonth(month: WorkMonth): void;
   onPlan(plan: WorkPlan): void;
 }) {
   const [confirmFill, setConfirmFill] = useState(false);
@@ -392,10 +431,6 @@ function MonthCard({
     : hasSemester
       ? `${shortDate(plan.vacationStart)}부터 방학`
       : "방학";
-  const defaultRows = [
-    hasSemester && { key: "defaults", label: "학기 중" },
-    hasVacation && { key: "vacationDefaults", label: "방학" },
-  ].filter((r): r is { key: "defaults" | "vacationDefaults"; label: string } => !!r);
   const setHours = (key: DateKey, value: number | null) => {
     const next = { ...plan.hours };
     if (value === null) delete next[key];
@@ -456,30 +491,7 @@ function MonthCard({
           </span>
         )}
       </p>
-      <fieldset className="mt-3 border-t pt-3">
-        <legend className="sr-only">{title} 요일별 기본 시간</legend>
-        {defaultRows.map((row) => (
-          <div key={row.key} className="mt-1 first:mt-0">
-            <p className="text-xs font-medium text-muted-foreground">{row.label} 기본 시간</p>
-            <div className="mt-0.5 grid grid-cols-7 gap-1">
-              {DAYS.map((d, i) => (
-                <label key={d} className="text-center text-xs text-muted-foreground">
-                  <span className={dayColor(i)}>{d}</span>
-                  <HoursInput
-                    ariaLabel={`${title} ${row.label} ${d}요일 기본 시간`}
-                    value={month[row.key][i]}
-                    onChange={(v) =>
-                      onMonth({
-                        ...month,
-                        [row.key]: month[row.key].map((x, j) => (j === i ? (v ?? 0) : x)),
-                      })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-        ))}
+      <div className="mt-3 border-t pt-3">
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {confirmFill && (
             <span className="text-xs text-muted-foreground">
@@ -501,7 +513,7 @@ function MonthCard({
             {confirmFill ? "덮어쓰기" : "기본 시간 채우기"}
           </Button>
         </div>
-      </fieldset>
+      </div>
     </article>
   );
 }

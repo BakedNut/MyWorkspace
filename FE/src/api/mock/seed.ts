@@ -143,41 +143,31 @@ export const seedWorkPlan = (): WorkPlan => {
     hourlyWages: { "2026": 10320, "2027": 10320 },
     totalHours: 640,
     semesterCap: 80,
+    defaults: semester,
+    vacationDefaults: vacation,
     months: [
       {
         month: "2026-09",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: Array(6).fill("semester"),
       },
       {
         month: "2026-10",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: Array(6).fill("semester"),
       },
       {
         month: "2026-11",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: Array(6).fill("semester"),
       },
       {
         month: "2026-12",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: tags("semester", "semester", "mon-fri", "mon-thu", "mon-thu", null),
       },
       {
         month: "2027-01",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: tags(null, "mon-thu", "mon-thu", "mon-thu", "mon-thu", null),
       },
       {
         month: "2027-02",
-        defaults: semester,
-        vacationDefaults: vacation,
         weekTags: tags("mon-thu", "mon-thu", "mon-thu", "mon-fri", null, null),
       },
     ],

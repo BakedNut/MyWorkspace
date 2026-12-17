@@ -45,6 +45,10 @@ public class WorkPlanService {
       ApiException.require(
           plan.semesterCap() > 0 && plan.semesterCap() <= 744 && halfHour(plan.semesterCap()),
           "학기 중 월 상한을 확인하세요.");
+      ApiException.require(
+          plan.defaults().stream().allMatch(WorkPlanService::dayHours)
+              && plan.vacationDefaults().stream().allMatch(WorkPlanService::dayHours),
+          "요일별 기본 시간을 확인하세요.");
       var first = plan.months().getFirst().month();
       ApiException.require(
           YearMonth.from(plan.start()).equals(first)
@@ -53,10 +57,6 @@ public class WorkPlanService {
       for (int i = 0; i < plan.months().size(); i++) {
         var month = plan.months().get(i);
         ApiException.require(month.month().equals(first.plusMonths(i)), "계획 월은 연속해야 합니다.");
-        ApiException.require(
-            month.defaults().stream().allMatch(WorkPlanService::dayHours)
-                && month.vacationDefaults().stream().allMatch(WorkPlanService::dayHours),
-            "요일별 기본 시간을 확인하세요.");
         ApiException.require(
             month.weekTags().stream().allMatch(t -> t == null || TAGS.contains(t)), "주 분류를 확인하세요.");
       }
