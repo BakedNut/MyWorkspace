@@ -425,6 +425,76 @@ class ApiIntegrationTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void workPlansPersistAndRejectInvalidHoursWithoutChangingSavedPlans() throws Exception {
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"plans\":[]}"));
+    String month =
+        "{\"month\":\"%s\",\"weekTags\":[\"semester\",null,null,null,null,null]}";
+    String plan =
+        "{\"id\":\"%s\",\"name\":\"26-2\",\"start\":\"2026-09-07\",\"end\":\"2026-10-31\","
+            + "\"vacationStart\":\"2026-10-19\","
+            + "\"hourlyWages\":{\"2026\":10320},\"totalHours\":640,\"semesterCap\":80,"
+            + "\"defaults\":[3.5,1.5,6.5,3.5,7,0,0],\"vacationDefaults\":[7,7,7,7,0,0,0],"
+            + "\"months\":["
+            + month.formatted("2026-09")
+            + ","
+            + month.formatted("2026-10")
+            + "],\"hours\":{%s}}";
+    String valid = "{\"plans\":[" + plan.formatted("a", "\"2026-09-07\":1.5,\"2026-10-31\":7") + "]}";
+    mvc.perform(
+            put("/api/work-plans")
+                .header(SecurityConfig.CLIENT_HEADER, LAN)
+                .with(csrf())
+                .contentType("application/json")
+                .content(valid))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plans[0].months[1].month").value("2026-10"));
+    String saved = docs.findRaw("work-plans").orElseThrow();
+    for (String invalid :
+        List.of(
+            "{\"plans\":[" + plan.formatted("a", "") + "," + plan.formatted("a", "") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-11-01\":1") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":1.2") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":25") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-02-30\":1") + "]}",
+            valid.replace("2026-10\"", "2026-12\""),
+            valid.replace("[7,7,7,7,0,0,0]", "[7,7,7,7,0.2,0,0]"),
+            valid.replace("[3.5,1.5,6.5,3.5,7,0,0]", "[3.5,1.5]"),
+            valid.replace("\"vacationStart\":\"2026-10-19\"", "\"vacationStart\":\"2026-09-06\""),
+            valid.replace("\"semester\",null", "\"weekend\",null"),
+            valid.replace("\"semester\",null", "\"special\",null"),
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-06\":1") + "]}",
+            valid.replace("\"end\":\"2026-10-31\"", "\"end\":\"2026-09-01\""),
+            valid.replace("\"start\":\"2026-09-07\"", "\"start\":\"2026-08-31\""),
+            valid.replace("{\"2026\":10320}", "{\"2027\":10320}"),
+            valid.replace("{\"2026\":10320}", "{\"2026\":10320,\"2027\":10500}"),
+            valid.replace("{\"2026\":10320}", "{\"2026\":0}"))) {
+      mvc.perform(
+              put("/api/work-plans")
+                  .header(SecurityConfig.CLIENT_HEADER, LAN)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(invalid))
+          .andExpect(status().isBadRequest());
+    }
+    assertThat(docs.findRaw("work-plans").orElseThrow()).isEqualTo(saved);
+    // 기간·연도별 시급 이전에 저장한 계획도 읽을 수 있어야 화면에서 보정할 수 있다.
+    String legacy =
+        saved
+            .replace("\"hourlyWages\":{\"2026\":10320}", "\"hourlyWage\":10320")
+            .replace("\"start\":\"2026-09-07\",\"end\":\"2026-10-31\",", "");
+    assertThat(legacy).contains("\"hourlyWage\":10320").doesNotContain("\"start\"");
+    docs.saveRaw("work-plans", legacy);
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plans[0].name").value("26-2"));
+  }
+
+  @Test
   void retiredLegacyImportIsUnavailable() throws Exception {
     mvc.perform(
             post("/api/import/legacy")

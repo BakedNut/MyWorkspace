@@ -22,6 +22,7 @@ import type {
   WakeResult,
   WolDevice,
   WolDeviceId,
+  WorkPlans,
 } from "@/types/domain";
 
 /**
@@ -35,6 +36,7 @@ import type {
  *   timetable -> /api/timetable
  *   server    -> /api/server
  *   wol       -> /api/wol/devices
+ *   work      -> /api/work-plans
  *
  * `restApi` implements the live service; `mockApi` is for previews and unit tests.
  */
@@ -90,6 +92,10 @@ export interface ApiClient {
     saveDevices(devices: WolDevice[]): Promise<WolDevice[]>;
     updateMac(id: WolDeviceId, mac: string | null): Promise<WolDevice>;
     wake(id: WolDeviceId): Promise<WakeResult>;
+  };
+  work: {
+    get(): Promise<WorkPlans>;
+    save(input: WorkPlans): Promise<WorkPlans>;
   };
 }
 
