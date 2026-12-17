@@ -423,6 +423,8 @@ function MonthCard({
   const s = planSummary({ ...plan, months: [month] }).months[0]!;
   const [y, m] = month.month.split("-");
   const title = `${y}년 ${Number(m)}월`;
+  // 주말은 보통 비워 두므로 숨긴다. 이미 주말에 입력한 시간이 있는 달만 합계가 보이도록 토·일을 보여 준다.
+  const cols = weeks.some((row) => row.slice(5).some((k) => k && plan.hours[k])) ? 7 : 5;
   const days = weeks.flat().filter((k): k is DateKey => k !== null && inPlan(plan, k));
   const hasSemester = days.some((k) => !isVacation(plan, k));
   const hasVacation = days.some((k) => isVacation(plan, k));
@@ -446,7 +448,7 @@ function MonthCard({
       <table className="mt-3 w-full table-fixed border-collapse text-center text-sm tabular-nums">
         <thead>
           <tr className="text-muted-foreground">
-            {DAYS.map((d, i) => (
+            {DAYS.slice(0, cols).map((d, i) => (
               <th key={d} className={cn("pb-1 font-medium", dayColor(i))}>
                 {d}
               </th>
@@ -455,31 +457,34 @@ function MonthCard({
           </tr>
         </thead>
         <tbody>
-          {weeks.map((row, w) => (
-            <tr key={w}>
-              {row.map((key, i) =>
-                key && !inPlan(plan, key) ? (
-                  <td key={key} className="p-0.5 align-top text-xs text-muted-foreground/50">
-                    {parseKey(key).d}
-                  </td>
-                ) : key ? (
-                  <DayCell
-                    key={key}
-                    date={key}
-                    value={plan.hours[key]}
-                    holiday={holidays?.get(key)}
-                    className={dayColor(i)}
-                    onChange={(v) => setHours(key, v)}
-                  />
-                ) : (
-                  <td key={i} />
-                ),
-              )}
-              <td className={cn("font-semibold", s.weeks[w] !== null && "bg-warning/20")}>
-                {s.weeks[w]}
-              </td>
-            </tr>
-          ))}
+          {weeks.map((row, w) =>
+            // 평일이 없는 주(달 첫날이 토·일인 첫 주)는 보여 줄 칸이 없다.
+            row.slice(0, cols).every((k) => !k) ? null : (
+              <tr key={w}>
+                {row.slice(0, cols).map((key, i) =>
+                  key && !inPlan(plan, key) ? (
+                    <td key={key} className="p-0.5 align-top text-xs text-muted-foreground/50">
+                      {parseKey(key).d}
+                    </td>
+                  ) : key ? (
+                    <DayCell
+                      key={key}
+                      date={key}
+                      value={plan.hours[key]}
+                      holiday={holidays?.get(key)}
+                      className={dayColor(i)}
+                      onChange={(v) => setHours(key, v)}
+                    />
+                  ) : (
+                    <td key={i} />
+                  ),
+                )}
+                <td className={cn("font-semibold", s.weeks[w] !== null && "bg-warning/20")}>
+                  {s.weeks[w]}
+                </td>
+              </tr>
+            ),
+          )}
         </tbody>
       </table>
       <p className="mt-2 text-right text-sm">

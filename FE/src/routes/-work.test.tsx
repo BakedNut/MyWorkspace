@@ -193,3 +193,19 @@ it("방학 시작 주를 달 중간으로 옮기면 그 전 주간만 월 상한
   expect(lastSaved().vacationStart).toBe("2026-12-14");
   expect(screen.getByText("556h")).toBeInTheDocument();
 });
+
+it("월 카드는 평일만 보여 주고 주말에 입력한 시간이 있는 달만 토·일을 보여 준다", async () => {
+  const plan = seedWorkPlan();
+  vi.mocked(api.work.get).mockResolvedValue({
+    plans: [{ ...plan, hours: { ...plan.hours, "2026-10-10": 3 } }],
+  });
+  setup();
+  const november = await screen.findByRole("article", { name: "2026년 11월" });
+  expect(within(november).queryByRole("columnheader", { name: "토" })).not.toBeInTheDocument();
+  // 11/1은 일요일이라 평일이 없는 첫 주는 그리지 않는다.
+  expect(within(november).queryByLabelText("11월 1일 근로 시간")).not.toBeInTheDocument();
+  expect(within(november).getByLabelText("11월 2일 근로 시간")).toBeInTheDocument();
+  const october = screen.getByRole("article", { name: "2026년 10월" });
+  expect(within(october).getByRole("columnheader", { name: "토" })).toBeInTheDocument();
+  expect(within(october).getByLabelText("10월 10일 근로 시간")).toHaveValue(3);
+});
