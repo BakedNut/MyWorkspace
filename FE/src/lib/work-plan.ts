@@ -5,8 +5,6 @@ export const WEEK_TAGS: Record<WorkWeekTag, { label: string; className: string }
   "mon-thu": { label: "월 - 목 근로 주", className: "bg-background" },
   "mon-fri": { label: "월 - 금 근로 주", className: "bg-warning/25" },
   semester: { label: "학기 중 근로 주", className: "bg-muted" },
-  special: { label: "특이 사항", className: "bg-destructive/15" },
-  "off-term": { label: "이전, 다음학기", className: "bg-cal-school-soft" },
 };
 
 export const VACATION_DEFAULTS = [7, 7, 7, 7, 7, 0, 0];
@@ -117,17 +115,35 @@ export function fillMonth(plan: WorkPlan, m: WorkMonth, holidays: ReadonlySet<Da
   return { ...plan, hours };
 }
 
-/** 방학 전 주는 "학기 중 근로 주"로 분류해 시작한다. */
+/** 주 분류 기본값: 방학 전 주는 "학기 중 근로 주", 방학 주부터는 "월 - 목 근로 주". */
+export function defaultWeekTag(month: string, index: number, vacationStart: DateKey) {
+  const { first } = weekRange(month, index);
+  if (!first) return null;
+  return first < vacationStart ? "semester" : "mon-thu";
+}
+
 export function newMonth(month: string, vacationStart: DateKey): WorkMonth {
   return {
     month,
     defaults: [0, 0, 0, 0, 0, 0, 0],
     vacationDefaults: [...VACATION_DEFAULTS],
-    weekTags: Array.from({ length: 6 }, (_, i) => {
-      const { first } = weekRange(month, i);
-      return first && first < vacationStart ? "semester" : null;
-    }),
+    weekTags: Array.from({ length: 6 }, (_, i) => defaultWeekTag(month, i, vacationStart)),
   };
+}
+
+/**
+ * 방학 시작 주를 옮길 때 기본값 그대로인 주(또는 분류 없음)만 새 기본값으로 바꾼다.
+ * 직접 고른 다른 분류는 유지한다.
+ */
+export function retagMonths(months: WorkMonth[], from: DateKey, to: DateKey): WorkMonth[] {
+  return months.map((m) => ({
+    ...m,
+    weekTags: m.weekTags.map((tag, i) =>
+      tag === null || tag === defaultWeekTag(m.month, i, from)
+        ? defaultWeekTag(m.month, i, to)
+        : tag,
+    ),
+  }));
 }
 
 export function newPlan(
@@ -185,7 +201,9 @@ export function normalizePlan(plan: LegacyPlan): WorkPlan {
     plan.end &&
     plan.hourlyWages &&
     plan.vacationStart &&
-    plan.months.every((m) => m.vacationDefaults && !m.type)
+    plan.months.every(
+      (m) => m.vacationDefaults && !m.type && m.weekTags.every((t) => t === null || t in WEEK_TAGS),
+    )
   )
     return plan;
   const first = plan.months[0]?.month ?? "";
@@ -201,6 +219,8 @@ export function normalizePlan(plan: LegacyPlan): WorkPlan {
     plan.vacationStart ?? (firstVacation ? `${firstVacation}-01` : addDays(end, 1));
   const months = plan.months.map(({ type, ...m }) => ({
     ...m,
+    // 없앤 분류(특이 사항, 이전·다음학기)는 분류 없음으로 둔다.
+    weekTags: m.weekTags.map((t) => (t !== null && t in WEEK_TAGS ? t : null)),
     vacationDefaults:
       m.vacationDefaults ?? (type === "vacation" ? m.defaults : [...VACATION_DEFAULTS]),
   }));

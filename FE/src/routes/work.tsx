@@ -30,6 +30,7 @@ import {
   planSummary,
   planYears,
   resizePlan,
+  retagMonths,
   WEEK_TAGS,
   weekIndexOf,
   weekRange,
@@ -676,8 +677,10 @@ function PlanDialog({
     // crypto.randomUUID는 HTTPS에서만 있어 HTTP 테스트 환경에서도 되는 방식으로 만든다.
     const id = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const base = plan ?? newPlan(id, name, start, end, vacationStart);
+    const next = resizePlan({ ...base, vacationStart }, start, end);
     onSave({
-      ...resizePlan({ ...base, vacationStart }, start, end),
+      ...next,
+      months: plan ? retagMonths(next.months, plan.vacationStart, vacationStart) : next.months,
       name: name.trim(),
       hourlyWages: Object.fromEntries(yearWages.map(([y, w]) => [y, Number(w)])),
       totalHours: numbers[0]!,

@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkPlanService {
-  static final Set<String> TAGS = Set.of("mon-thu", "mon-fri", "semester", "special", "off-term");
+  static final Set<String> TAGS = Set.of("mon-thu", "mon-fri", "semester");
   final DocumentStore docs;
 
   WorkPlanService(DocumentStore docs) {

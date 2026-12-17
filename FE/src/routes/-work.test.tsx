@@ -80,10 +80,15 @@ it("기본 시간 채우기는 확인 후 덮어쓰고 공휴일은 0으로 둔�
 it("주 분류를 바꿔 저장한다", async () => {
   setup();
   fireEvent.change(await screen.findByRole("combobox", { name: "1월 1째 주 분류" }), {
-    target: { value: "special" },
+    target: { value: "mon-fri" },
   });
   await waitFor(() => expect(save).toHaveBeenCalled());
-  expect(lastSaved().months[4]!.weekTags[0]).toBe("special");
+  expect(lastSaved().months[4]!.weekTags[0]).toBe("mon-fri");
+  expect(
+    within(screen.getByRole("list", { name: "주 분류 범례" }))
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["월 - 목 근로 주", "월 - 금 근로 주", "학기 중 근로 주"]);
 });
 
 it("저장에 실패하면 입력을 유지하고 다시 저장할 수 있다", async () => {

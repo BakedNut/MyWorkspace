@@ -466,6 +466,7 @@ class ApiIntegrationTest {
             valid.replace("[7,7,7,7,0,0,0]", "[7,7,7,7,0.2,0,0]"),
             valid.replace("\"vacationStart\":\"2026-10-19\"", "\"vacationStart\":\"2026-09-06\""),
             valid.replace("\"semester\",null", "\"weekend\",null"),
+            valid.replace("\"semester\",null", "\"special\",null"),
             "{\"plans\":[" + plan.formatted("a", "\"2026-09-06\":1") + "]}",
             valid.replace("\"end\":\"2026-10-31\"", "\"end\":\"2026-09-01\""),
             valid.replace("\"start\":\"2026-09-07\"", "\"start\":\"2026-08-31\""),

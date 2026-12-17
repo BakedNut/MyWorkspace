@@ -178,7 +178,7 @@ export const seedWorkPlan = (): WorkPlan => {
         month: "2027-02",
         defaults: semester,
         vacationDefaults: vacation,
-        weekTags: tags("mon-thu", "mon-thu", "mon-thu", "mon-fri", "off-term", null),
+        weekTags: tags("mon-thu", "mon-thu", "mon-thu", "mon-fri", null, null),
       },
     ],
     hours: Object.fromEntries(

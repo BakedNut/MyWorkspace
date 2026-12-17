@@ -8,6 +8,7 @@ import {
   normalizePlan,
   planSummary,
   resizePlan,
+  retagMonths,
   validatePlans,
   weekIndexOf,
   weekRange,
@@ -75,16 +76,23 @@ describe("work plan", () => {
       "2027-01",
       "2027-02",
     ]);
-    // 방학 시작(12/21) 전 주만 "학기 중 근로 주"로 시작한다.
+    // 방학 시작(12/21) 전 주는 "학기 중 근로 주", 방학 주부터는 "월 - 목 근로 주". 12월은 5주뿐이다.
     expect(plan.months[4]!.weekTags).toEqual([
       "semester",
       "semester",
       "semester",
-      null,
-      null,
+      "mon-thu",
+      "mon-thu",
       null,
     ]);
-    expect(plan.months[5]!.weekTags.every((t) => t === null)).toBe(true);
+    expect(plan.months[5]!.weekTags).toEqual([
+      "mon-thu",
+      "mon-thu",
+      "mon-thu",
+      "mon-thu",
+      "mon-thu",
+      null,
+    ]);
     expect(plan.hourlyWages).toEqual({ "2026": 10320, "2027": 10320 });
     const resized = resizePlan(
       { ...plan, hourlyWages: { "2026": 10320, "2027": 10600 } },
@@ -98,6 +106,23 @@ describe("work plan", () => {
       "2027": 10600,
       "2028": 10600,
     });
+  });
+
+  it("moves default week tags with the vacation start but keeps chosen ones", () => {
+    const plan = newPlan("p", "26-2", "2026-12-01", "2026-12-31", "2026-12-21");
+    const dec = {
+      ...plan.months[0]!,
+      weekTags: plan.months[0]!.weekTags.map((t, i) => (i === 0 ? "mon-fri" : i === 1 ? null : t)),
+    };
+    // 방학을 12/14로 당기면 3째 주(기본값)와 2째 주(분류 없음)가 바뀌고 1째 주의 직접 고른 값은 남는다.
+    expect(retagMonths([dec], "2026-12-21", "2026-12-14")[0]!.weekTags).toEqual([
+      "mon-fri",
+      "semester",
+      "mon-thu",
+      "mon-thu",
+      "mon-thu",
+      null,
+    ]);
   });
 
   it("counts only days inside the plan and pays each month by its year", () => {
@@ -157,6 +182,7 @@ describe("work plan", () => {
       months: seed.months.map(({ vacationDefaults: _d, ...m }, i) => ({
         ...m,
         type: i < 3 ? "semester" : "vacation",
+        weekTags: i === 5 ? ["special", "off-term", "mon-thu", null, null, null] : m.weekTags,
       })),
     } as unknown as WorkPlan;
     const plan = normalizePlan(legacy);
@@ -168,6 +194,7 @@ describe("work plan", () => {
     });
     expect("hourlyWage" in plan).toBe(false);
     expect(plan.months.some((m) => "type" in m)).toBe(false);
+    expect(plan.months[5]!.weekTags).toEqual([null, null, "mon-thu", null, null, null]);
     expect(plan.months[3]!.vacationDefaults).toEqual(seed.months[3]!.defaults);
     expect(validatePlans({ plans: [plan] })).toBeNull();
     expect(planSummary(plan).used).toBe(556);

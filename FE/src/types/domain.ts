@@ -216,7 +216,7 @@ export interface ShortcutBoard {
 }
 
 // ---------- /api/work-plans ----------
-export type WorkWeekTag = "mon-thu" | "mon-fri" | "semester" | "special" | "off-term";
+export type WorkWeekTag = "mon-thu" | "mon-fri" | "semester";
 export interface WorkMonth {
   month: string; // YYYY-MM
   defaults: number[]; // 학기 중 요일별 기본 시간, 월~일 7개
