@@ -44,7 +44,7 @@ public class WorkPlanService {
           "전체 가능 시간을 확인하세요.");
       ApiException.require(
           plan.semesterCap() > 0 && plan.semesterCap() <= 744 && halfHour(plan.semesterCap()),
-          "학기 중 월 상한을 확인하세요.");
+          "방학 전 월 상한을 확인하세요.");
       ApiException.require(
           plan.defaults().stream().allMatch(WorkPlanService::dayHours)
               && plan.vacationDefaults().stream().allMatch(WorkPlanService::dayHours),

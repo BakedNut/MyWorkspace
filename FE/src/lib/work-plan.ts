@@ -31,6 +31,8 @@ export function monthWeeks(month: string): (DateKey | null)[][] {
 }
 
 export const DEFAULT_WAGE = 10320;
+/** 서버(WorkPlans)가 받는 계획 수 상한. */
+export const MAX_PLANS = 20;
 
 export const inPlan = (plan: Pick<WorkPlan, "start" | "end">, key: DateKey) =>
   key >= plan.start && key <= plan.end;
@@ -193,70 +195,44 @@ export function resizePlan(plan: WorkPlan, start: DateKey, end: DateKey): WorkPl
   return { ...plan, start, end, months, hours, hourlyWages };
 }
 
-type LegacyMonth = WorkMonth & {
-  type?: "semester" | "vacation";
-  defaults?: number[];
-  vacationDefaults?: number[];
-};
-type LegacyPlan = Omit<WorkPlan, "months" | "defaults" | "vacationDefaults"> & {
-  hourlyWage?: number;
-  defaults?: number[];
-  vacationDefaults?: number[];
-  months: LegacyMonth[];
+type StoredPlan = Omit<
+  WorkPlan,
+  "start" | "end" | "vacationStart" | "hourlyWages" | "defaults" | "vacationDefaults"
+> & {
+  [K in "start" | "end" | "vacationStart" | "hourlyWages" | "defaults" | "vacationDefaults"]?:
+    WorkPlan[K] | null;
 };
 
-/** 기간·연도별 시급·방학 시작 주 이전에 저장한 계획을 현재 형식으로 맞춘다. */
-export function normalizePlan(plan: LegacyPlan): WorkPlan {
-  if (
-    plan.start &&
-    plan.end &&
-    plan.hourlyWages &&
-    plan.vacationStart &&
-    plan.defaults &&
-    plan.vacationDefaults &&
-    plan.months.every(
-      (m) => !m.defaults && !m.type && m.weekTags.every((t) => t === null || t in WEEK_TAGS),
-    )
-  )
-    return plan as WorkPlan;
+/**
+ * 테스트 배포 중 형식이 바뀌어 비어 있는 필드를 채운다. 서버는 모르는 필드를 응답에서 빼므로
+ * 남아 있는 월 목록만으로 보정한다.
+ * shortcut: 운영에는 이전 형식이 없다. 테스트 DB의 계획을 모두 다시 저장하면 지워도 된다.
+ */
+export function normalizePlan(plan: StoredPlan): WorkPlan {
   const first = plan.months[0]?.month ?? "";
   const last = plan.months.at(-1)?.month ?? first;
   const start = plan.start ?? `${first}-01`;
   const end = plan.end ?? weekRange(last, monthWeeks(last).length - 1).last!;
-  const wage = plan.hourlyWage ?? DEFAULT_WAGE;
-  const hourlyWages =
-    plan.hourlyWages ?? Object.fromEntries(planYears(start, end).map((y) => [y, wage]));
-  // 예전에는 달마다 학기 중·방학을 골랐으므로 첫 방학 달의 1일을 방학 시작으로 본다.
-  const firstVacation = plan.months.find((m) => m.type === "vacation")?.month;
-  const vacationStart =
-    plan.vacationStart ?? (firstVacation ? `${firstVacation}-01` : addDays(end, 1));
-  // 예전에는 기본 시간을 달마다 두었으므로 첫 학기 중 달과 첫 방학 달의 값을 계획 기본값으로 쓴다.
-  const semesterMonth = plan.months.find((m) => m.defaults && m.type !== "vacation");
-  const vacationMonth = plan.months.find((m) => m.type === "vacation");
-  const defaults = plan.defaults ?? semesterMonth?.defaults ?? [0, 0, 0, 0, 0, 0, 0];
-  const vacationDefaults = plan.vacationDefaults ??
-    plan.months.find((m) => m.vacationDefaults)?.vacationDefaults ??
-    vacationMonth?.defaults ?? [...VACATION_DEFAULTS];
-  const months = plan.months.map((m) => ({
-    month: m.month,
-    // 없앤 분류(특이 사항, 이전·다음학기)는 분류 없음으로 둔다.
-    weekTags: m.weekTags.map((t) => (t !== null && t in WEEK_TAGS ? t : null)),
-  }));
-  const { hourlyWage: _legacy, ...rest } = plan;
   return {
-    ...rest,
+    ...plan,
     start,
     end,
-    vacationStart,
-    hourlyWages,
-    defaults,
-    vacationDefaults,
-    months,
+    vacationStart: plan.vacationStart ?? addDays(end, 1),
+    hourlyWages:
+      plan.hourlyWages ?? Object.fromEntries(planYears(start, end).map((y) => [y, DEFAULT_WAGE])),
+    defaults: plan.defaults ?? [0, 0, 0, 0, 0, 0, 0],
+    vacationDefaults: plan.vacationDefaults ?? [...VACATION_DEFAULTS],
+    months: plan.months.map((m) => ({
+      month: m.month,
+      // 없앤 분류(특이 사항, 이전·다음학기)는 분류 없음으로 둔다.
+      weekTags: m.weekTags.map((t) => (t !== null && Object.hasOwn(WEEK_TAGS, t) ? t : null)),
+    })),
   };
 }
 
 /** 서버(WorkPlanService)와 같은 규칙. 첫 오류 메시지를 돌려준다. */
 export function validatePlans(input: WorkPlans): string | null {
+  if (input.plans.length > MAX_PLANS) return `계획은 ${MAX_PLANS}개까지 만들 수 있습니다.`;
   const ids = new Set<string>();
   for (const plan of input.plans) {
     if (ids.has(plan.id)) return "계획 식별자가 중복됩니다.";
@@ -286,7 +262,7 @@ export function validatePlans(input: WorkPlans): string | null {
       plan.semesterCap <= 744 &&
       Number.isInteger(plan.semesterCap * 2)
     ))
-      return "학기 중 월 상한을 확인하세요.";
+      return "방학 전 월 상한을 확인하세요.";
     const first = plan.months[0]?.month;
     if (!first || plan.months.length > 12) return "계획 기간은 1~12개월로 정하세요.";
     if (first !== plan.start.slice(0, 7) || plan.months.at(-1)!.month !== plan.end.slice(0, 7))
@@ -300,7 +276,10 @@ export function validatePlans(input: WorkPlans): string | null {
       return "요일별 기본 시간을 확인하세요.";
     for (const [i, m] of plan.months.entries()) {
       if (m.month !== addMonth(first, i)) return "계획 월은 연속해야 합니다.";
-      if (m.weekTags.length !== 6 || !m.weekTags.every((t) => t === null || t in WEEK_TAGS))
+      if (
+        m.weekTags.length !== 6 ||
+        !m.weekTags.every((t) => t === null || Object.hasOwn(WEEK_TAGS, t))
+      )
         return "주 분류를 확인하세요.";
     }
     for (const [key, h] of Object.entries(plan.hours)) {

@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function setup() {
-  render(
+  return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -208,4 +208,45 @@ it("월 카드는 평일만 보여 주고 주말에 입력한 시간이 있는 �
   const october = screen.getByRole("article", { name: "2026년 10월" });
   expect(within(october).getByRole("columnheader", { name: "토" })).toBeInTheDocument();
   expect(within(october).getByLabelText("10월 10일 근로 시간")).toHaveValue(3);
+});
+
+it("자동 저장을 기다리는 중에 페이지를 떠나도 입력을 저장하고, 탭을 닫으면 경고한다", async () => {
+  const { unmount } = setup();
+  fireEvent.change(await screen.findByLabelText("12월 1일 근로 시간"), { target: { value: "3" } });
+  const leave = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leave);
+  expect(leave.defaultPrevented).toBe(true);
+  unmount();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(lastSaved().hours["2026-12-01"]).toBe(3);
+  const after = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(after);
+  expect(after.defaultPrevented).toBe(false);
+});
+
+it("공휴일을 불러오지 못하면 기본 시간 채우기를 막는다", async () => {
+  vi.mocked(api.calendar.listEvents).mockRejectedValue(new ApiError("서버 오류", "NETWORK"));
+  setup();
+  expect(await screen.findByText(/공휴일을 불러오지 못해/)).toBeInTheDocument();
+  const october = screen.getByRole("article", { name: "2026년 10월" });
+  expect(within(october).getByRole("button", { name: "기본 시간 채우기" })).toBeDisabled();
+});
+
+it("서버가 받지 않는 시급·시간은 계획 설정에서 막는다", async () => {
+  setup();
+  await screen.findByText("556h");
+  fireEvent.click(screen.getByRole("button", { name: "계획 설정" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("2027년 시급 (원)"), { target: { value: "2000000" } });
+  fireEvent.click(dialog.getByRole("button", { name: "적용" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("1~1,000,000원");
+  fireEvent.change(dialog.getByLabelText("2027년 시급 (원)"), { target: { value: "10320" } });
+  fireEvent.change(dialog.getByLabelText("전체 가능 시간"), { target: { value: "20000" } });
+  fireEvent.click(dialog.getByRole("button", { name: "적용" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("10,000시간");
+  fireEvent.change(dialog.getByLabelText("전체 가능 시간"), { target: { value: "640" } });
+  fireEvent.change(dialog.getByLabelText("방학 전 월 상한 (시간)"), { target: { value: "800" } });
+  fireEvent.click(dialog.getByRole("button", { name: "적용" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("744시간");
+  expect(save).not.toHaveBeenCalled();
 });

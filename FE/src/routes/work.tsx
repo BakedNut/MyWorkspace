@@ -20,6 +20,7 @@ import { addDays, parseKey, WEEKDAYS } from "@/lib/time";
 import {
   DEFAULT_WAGE,
   fillMonth,
+  MAX_PLANS,
   inPlan,
   isDayHours,
   isVacation,
@@ -76,6 +77,9 @@ function WorkPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
   const version = useRef(0);
+  // 저장하지 못한 최신 초안과 진행 중인 저장. 페이지를 떠날 때 순서대로 마저 저장한다.
+  const unsaved = useRef<WorkPlans | null>(null);
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     if (data && !draft) setDraft({ plans: data.plans.map(normalizePlan) });
@@ -86,6 +90,7 @@ function WorkPage() {
 
   const change = (next: WorkPlans) => {
     version.current += 1;
+    unsaved.current = next;
     setDraft(next);
     setSaveError(null);
     // 저장 중이면 끝난 뒤 다시 저장해 요청 순서가 뒤바뀌지 않게 한다.
@@ -100,8 +105,11 @@ function WorkPage() {
       const saving = version.current;
       setState("saving");
       try {
-        await api.work.save(draft);
+        const request = api.work.save(draft);
+        lastSave.current = request.catch(() => undefined);
+        await request;
         qc.setQueryData(["work-plans"], draft);
+        if (saving === version.current) unsaved.current = null;
         setState(saving === version.current ? "saved" : "dirty");
       } catch (e) {
         setSaveError(e instanceof Error ? e.message : "저장하지 못했습니다.");
@@ -111,19 +119,47 @@ function WorkPage() {
     return () => clearTimeout(timer);
   }, [state, draft, qc]);
 
+  // 다른 메뉴로 이동하면 기다리던 자동 저장을 앞선 저장이 끝난 뒤 바로 보낸다.
+  useEffect(
+    () => () => {
+      const pending = unsaved.current;
+      if (!pending) return;
+      qc.setQueryData(["work-plans"], pending);
+      void lastSave.current.then(() => api.work.save(pending)).catch(() => undefined);
+    },
+    [qc],
+  );
+  // 저장되지 않은 채로 탭을 닫거나 새로고침하면 브라우저 확인 창을 띄운다.
+  useEffect(() => {
+    if (state === "saved") return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state]);
+
   const from = plan?.start;
   const to = plan ? addDays(plan.end, 1) : undefined;
-  const { data: calendars, isPending: calendarsPending } = useQuery({
+  const {
+    data: calendars,
+    isPending: calendarsPending,
+    isError: calendarsFailed,
+  } = useQuery({
     queryKey: ["schedule", "calendars"],
     queryFn: () => api.calendar.listCalendars(),
   });
-  const { data: events, isPending: eventsPending } = useQuery({
+  const {
+    data: events,
+    isPending: eventsPending,
+    isError: eventsFailed,
+  } = useQuery({
     queryKey: ["work-plans", "holidays", from, to],
     queryFn: () => api.calendar.listEvents({ from: from!, to: to! }),
     enabled: !!from && !!to,
   });
-  // 공휴일을 불러오는 중에는 undefined로 두어 기본 시간 채우기를 막는다. 실패하면 빈 목록으로 채운다.
-  const holidaysLoading = calendarsPending || eventsPending;
+  // 공휴일을 불러오는 중이거나 실패하면 undefined로 두어 기본 시간 채우기를 막는다.
+  // 실패한 채로 채우면 공휴일에도 근로 시간이 들어가기 때문이다.
+  const holidaysFailed = calendarsFailed || eventsFailed;
+  const holidaysLoading = calendarsPending || eventsPending || holidaysFailed;
   const holidays = useMemo(() => {
     if (holidaysLoading) return undefined;
     const ids = new Set(calendars?.filter((c) => c.source === "holiday").map((c) => c.id));
@@ -154,7 +190,13 @@ function WorkPage() {
           <Button variant="outline" disabled={!plan} onClick={() => setDialog("edit")}>
             <Settings2 aria-hidden /> 계획 설정
           </Button>
-          <Button disabled={!draft} onClick={() => setDialog("new")}>
+          <Button
+            disabled={!draft || plans.length >= MAX_PLANS}
+            title={
+              plans.length >= MAX_PLANS ? `계획은 ${MAX_PLANS}개까지 만들 수 있습니다.` : undefined
+            }
+            onClick={() => setDialog("new")}
+          >
             <Plus aria-hidden /> 새 계획
           </Button>
         </div>
@@ -168,6 +210,12 @@ function WorkPage() {
           <button type="button" className="underline" onClick={() => setState("dirty")}>
             다시 저장
           </button>
+        </p>
+      )}
+
+      {plan && holidaysFailed && (
+        <p role="alert" className="mt-1 text-sm text-destructive">
+          공휴일을 불러오지 못해 ‘기본 시간 채우기’를 쓸 수 없습니다. 잠시 후 새로고침하세요.
         </p>
       )}
 
@@ -687,10 +735,17 @@ function PlanDialog({
     if (monthsBetween(start, end).length > 12) return setError("기간은 12개월 안으로 정하세요.");
     if (!vacationStart) return setError("방학 시작 주를 선택하세요.");
     if (vacationStart < start) return setError("방학 시작 주는 계획 시작 주 이후로 정하세요.");
-    if (yearWages.some(([, w]) => !Number.isInteger(Number(w)) || !(Number(w) > 0)))
-      return setError("연도별 시급을 확인하세요.");
-    if (numbers.some((n) => !(n > 0) || !Number.isInteger(n * 2)))
-      return setError("전체 가능 시간·월 상한을 확인하세요.");
+    // 서버(WorkPlanService)와 같은 상한. 넘는 값을 적용하면 이후 자동 저장이 모두 실패한다.
+    if (
+      yearWages.some(
+        ([, w]) => !Number.isInteger(Number(w)) || !(Number(w) > 0) || Number(w) > 1_000_000,
+      )
+    )
+      return setError("연도별 시급은 1~1,000,000원의 정수로 입력하세요.");
+    if (!(numbers[0]! > 0 && numbers[0]! <= 10_000 && Number.isInteger(numbers[0]! * 2)))
+      return setError("전체 가능 시간은 10,000시간 이하, 30분 단위로 입력하세요.");
+    if (!(numbers[1]! > 0 && numbers[1]! <= 744 && Number.isInteger(numbers[1]! * 2)))
+      return setError("방학 전 월 상한은 744시간 이하, 30분 단위로 입력하세요.");
     // crypto.randomUUID는 HTTPS에서만 있어 HTTP 테스트 환경에서도 되는 방식으로 만든다.
     const id = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const base = plan ?? newPlan(id, name, start, end, vacationStart);
@@ -717,8 +772,8 @@ function PlanDialog({
         <DialogHeader>
           <DialogTitle>{plan ? "계획 설정" : "새 계획"}</DialogTitle>
           <DialogDescription>
-            기간을 줄이면 기간 밖 날짜의 입력 시간은 지워집니다. 요일별 기본 시간은 달마다 바꿀 수
-            있습니다.
+            기간을 줄이면 기간 밖 날짜의 입력 시간은 지워집니다. 요일별 기본 시간은 화면 상단에서
+            정합니다.
           </DialogDescription>
         </DialogHeader>
         <form
