@@ -111,6 +111,8 @@ pct exec 200 -- systemctl show myworkspace-preview-web myworkspace-preview -p Id
 
 ## 최근 운영 확인
 
+2026년 12월 17일 출시 PR #26을 main에 스쿼시 병합한 c34d79b를 운영 LXC에 배포했습니다. 이전 운영 버전은 af0bbdc(#22)였습니다. 배포 전 DB 백업·격리 복원과 암호화 데이터 인증을 확인했습니다. 배포 후 V10 마이그레이션 적용, 실행 중인 JAR·FE의 커밋(c34d79b, dirty=false), `/api/health`·`/api/health/deployment`(운영 DB 연결), 주요 화면 경로와 `/api/work-plans` 응답을 확인했습니다. 테스트 서비스는 중지 상태였습니다. PC·모바일 브라우저 화면과 NPM HTTPS 경로는 이 배포에서 점검하지 않았습니다. 이 기록은 해당 배포 시점 기준입니다. [PR #26](https://github.com/BakedNut/MyWorkspace/pull/26)
+
 2026년 11월 16일 PR #7을 develop으로 병합한 e077184를 운영 LXC에 배포했습니다. 배포 전 DB 백업·격리 복원, V8·V9 마이그레이션, 제공되는 JAR·FE 해시와 PC·모바일 화면 진입·바로가기 API를 확인했습니다. 테스트 서비스는 중지 상태로 확인했습니다. 이 기록은 해당 배포 시점 기준입니다. [PR #7](https://github.com/BakedNut/MyWorkspace/pull/7)
 
 ## Tailscale 내부망 경로 점검
