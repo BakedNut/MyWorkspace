@@ -26,11 +26,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup() {
+function setup(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <Page />
     </QueryClientProvider>,
   );
@@ -219,9 +217,11 @@ it("자동 저장을 기다리는 중에 페이지를 떠나도 입력을 저장
   unmount();
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(lastSaved().hours["2026-12-01"]).toBe(3);
-  const after = new Event("beforeunload", { cancelable: true });
-  window.dispatchEvent(after);
-  expect(after.defaultPrevented).toBe(false);
+  await waitFor(() => {
+    const after = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
 });
 
 it("공휴일을 불러오지 못하면 기본 시간 채우기를 막는다", async () => {
@@ -249,4 +249,48 @@ it("서버가 받지 않는 시급·시간은 계획 설정에서 막는다", as
   fireEvent.click(dialog.getByRole("button", { name: "적용" }));
   expect(dialog.getByRole("alert")).toHaveTextContent("744시간");
   expect(save).not.toHaveBeenCalled();
+});
+
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+it("저장 중에 떠나면 앞선 저장 뒤에 최신 입력을 저장하고, 돌아오면 최신 입력을 보여 준다", async () => {
+  let finishFirst!: () => void;
+  save.mockImplementationOnce(
+    (input) => new Promise((resolve) => (finishFirst = () => resolve(input))),
+  );
+  const client = newClient();
+  const { unmount } = setup(client);
+  fireEvent.change(await screen.findByLabelText("12월 1일 근로 시간"), { target: { value: "3" } });
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText("12월 2일 근로 시간"), { target: { value: "4" } });
+  unmount();
+  // 앞선 저장이 끝나기 전에는 다음 저장을 보내지 않는다.
+  await new Promise((r) => setTimeout(r, 20));
+  expect(save).toHaveBeenCalledTimes(1);
+  finishFirst();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(lastSaved().hours).toMatchObject({ "2026-12-01": 3, "2026-12-02": 4 });
+  // 늦게 끝난 첫 저장이 캐시를 옛 초안으로 덮지 않는다.
+  await waitFor(() =>
+    expect(client.getQueryData<WorkPlans>(["work-plans"])?.plans[0]!.hours["2026-12-02"]).toBe(4),
+  );
+  cleanup();
+  vi.mocked(api.work.get).mockResolvedValue(client.getQueryData<WorkPlans>(["work-plans"])!);
+  setup(client);
+  expect(await screen.findByLabelText("12월 2일 근로 시간")).toHaveValue(4);
+});
+
+it("떠날 때 저장에 실패하면 돌아왔을 때 그 입력으로 다시 저장한다", async () => {
+  const client = newClient();
+  const { unmount } = setup(client);
+  fireEvent.change(await screen.findByLabelText("12월 1일 근로 시간"), { target: { value: "3" } });
+  save.mockRejectedValueOnce(new ApiError("서버 오류", "NETWORK"));
+  unmount();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  // 실패한 저장은 캐시에 넣지 않는다.
+  expect(client.getQueryData<WorkPlans>(["work-plans"])?.plans[0]!.hours["2026-12-01"]).not.toBe(3);
+  setup(client);
+  expect(await screen.findByLabelText("12월 1일 근로 시간")).toHaveValue(3);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(lastSaved().hours["2026-12-01"]).toBe(3);
 });

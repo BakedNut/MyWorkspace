@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Plus, Settings2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -65,6 +65,29 @@ const dayColor = (i: number) => (i === 6 ? "text-cal-holiday" : i === 5 ? "text-
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
+const warnBeforeUnload = (e: BeforeUnloadEvent) => {
+  e.preventDefault();
+  e.returnValue = ""; // 예전 Chromium·웹뷰는 이 값이 있어야 확인 창을 띄운다.
+};
+
+/**
+ * 화면을 떠났다 돌아와도 이어지는 저장 상태. QueryClient(앱 세션)마다 하나다.
+ * queue: 모든 PUT을 한 줄로 보내 늦게 보낸 저장이 먼저 도착하지 않게 한다.
+ * left: 떠날 때 저장하지 못한 초안. 돌아오면 이것으로 시작해 다시 저장한다.
+ */
+const sessions = new WeakMap<QueryClient, { queue: Promise<unknown>; left: WorkPlans | null }>();
+function saveSession(qc: QueryClient) {
+  let session = sessions.get(qc);
+  if (!session) sessions.set(qc, (session = { queue: Promise.resolve(), left: null }));
+  return session;
+}
+function queueSave(qc: QueryClient, input: WorkPlans) {
+  const session = saveSession(qc);
+  const request = session.queue.then(() => api.work.save(input));
+  session.queue = request.catch(() => undefined);
+  return request;
+}
+
 function WorkPage() {
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({
@@ -77,13 +100,23 @@ function WorkPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
   const version = useRef(0);
-  // 저장하지 못한 최신 초안과 진행 중인 저장. 페이지를 떠날 때 순서대로 마저 저장한다.
+  // 아직 서버에 저장하지 못한 최신 초안. 페이지를 떠날 때 마저 저장한다.
   const unsaved = useRef<WorkPlans | null>(null);
-  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    if (data && !draft) setDraft({ plans: data.plans.map(normalizePlan) });
-  }, [data, draft]);
+    if (draft) return;
+    const session = saveSession(qc);
+    const left = session.left;
+    if (left) {
+      // 떠날 때 보낸 저장이 끝나지 않았거나 실패했으면 그 초안으로 시작해 다시 저장한다.
+      session.left = null;
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+      version.current += 1;
+      unsaved.current = left;
+      setDraft(left);
+      setState("dirty");
+    } else if (data) setDraft({ plans: data.plans.map(normalizePlan) });
+  }, [data, draft, qc]);
 
   const plans = draft?.plans ?? [];
   const plan = plans.find((p) => p.id === selectedId) ?? plans[0];
@@ -105,11 +138,12 @@ function WorkPage() {
       const saving = version.current;
       setState("saving");
       try {
-        const request = api.work.save(draft);
-        lastSave.current = request.catch(() => undefined);
-        await request;
-        qc.setQueryData(["work-plans"], draft);
-        if (saving === version.current) unsaved.current = null;
+        await queueSave(qc, draft);
+        // 그사이 고친 초안이 있으면 캐시를 옛 초안으로 덮지 않는다.
+        if (saving === version.current) {
+          unsaved.current = null;
+          qc.setQueryData(["work-plans"], draft);
+        }
         setState(saving === version.current ? "saved" : "dirty");
       } catch (e) {
         setSaveError(e instanceof Error ? e.message : "저장하지 못했습니다.");
@@ -119,20 +153,31 @@ function WorkPage() {
     return () => clearTimeout(timer);
   }, [state, draft, qc]);
 
-  // 다른 메뉴로 이동하면 기다리던 자동 저장을 앞선 저장이 끝난 뒤 바로 보낸다.
+  // 다른 메뉴로 이동하면 기다리던 자동 저장을 앞선 저장 뒤에 바로 보낸다. 캐시는 저장이 끝난 뒤에만
+  // 바꾸고, 끝나기 전에 돌아오거나 실패하면 session.left로 다시 저장한다.
   useEffect(
     () => () => {
       const pending = unsaved.current;
       if (!pending) return;
-      qc.setQueryData(["work-plans"], pending);
-      void lastSave.current.then(() => api.work.save(pending)).catch(() => undefined);
+      const session = saveSession(qc);
+      session.left = pending;
+      window.addEventListener("beforeunload", warnBeforeUnload);
+      queueSave(qc, pending)
+        .then(() => {
+          qc.setQueryData(["work-plans"], pending);
+          if (session.left !== pending) return;
+          session.left = null;
+          window.removeEventListener("beforeunload", warnBeforeUnload);
+        })
+        .catch(() => undefined);
     },
     [qc],
   );
   // 저장되지 않은 채로 탭을 닫거나 새로고침하면 브라우저 확인 창을 띄운다.
   useEffect(() => {
     if (state === "saved") return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    // 떠날 때 등록한 경고와 따로 지우도록 별도 함수로 등록한다.
+    const warn = (e: BeforeUnloadEvent) => warnBeforeUnload(e);
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state]);
@@ -219,7 +264,7 @@ function WorkPage() {
         </p>
       )}
 
-      {isLoading && (
+      {isLoading && !draft && (
         <p className="mt-8 text-muted-foreground" role="status">
           불러오는 중…
         </p>
