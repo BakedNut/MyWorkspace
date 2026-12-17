@@ -106,17 +106,24 @@ it("새 계획을 만들어 선택한다", async () => {
   setup();
   await screen.findByText("556h");
   fireEvent.click(screen.getByRole("button", { name: "새 계획" }));
-  fireEvent.change(screen.getByLabelText("계획 이름 (예: 26-2)"), { target: { value: "26-2b" } });
-  fireEvent.change(screen.getByLabelText("시작 주 월"), { target: { value: "2026-08" } });
-  fireEvent.change(screen.getByLabelText("시작 주 주"), { target: { value: "3" } });
-  expect(screen.getByLabelText("시작 주 주")).toHaveDisplayValue("4째 주 (8/17~8/23)");
-  fireEvent.change(screen.getByLabelText("마지막 주 월"), { target: { value: "2027-02" } });
-  expect(screen.getByLabelText("마지막 주 주")).toHaveDisplayValue("4째 주 (2/22~2/28)");
-  expect(screen.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
-  fireEvent.change(screen.getByLabelText("2027년 시급 (원)"), { target: { value: "10500" } });
-  expect(screen.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
-  fireEvent.click(screen.getByRole("button", { name: "만들기" }));
-  const august = await screen.findByRole("article", { name: "2026년 8월" });
+  // 뒤 화면의 입력 칸이 많아 대화상자 안에서만 찾는다.
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("계획 이름 (예: 26-2)"), { target: { value: "26-2b" } });
+  fireEvent.change(dialog.getByLabelText("시작 주 월"), { target: { value: "2026-08" } });
+  fireEvent.change(dialog.getByLabelText("시작 주 주"), { target: { value: "3" } });
+  expect(dialog.getByLabelText("시작 주 주")).toHaveDisplayValue("4째 주 (8/17~8/23)");
+  fireEvent.change(dialog.getByLabelText("마지막 주 월"), { target: { value: "2027-02" } });
+  expect(dialog.getByLabelText("마지막 주 주")).toHaveDisplayValue("4째 주 (2/22~2/28)");
+  fireEvent.click(dialog.getByRole("button", { name: "만들기" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("방학 시작 주를 선택하세요.");
+  fireEvent.change(dialog.getByLabelText("방학 시작 주 월"), { target: { value: "2026-12" } });
+  fireEvent.change(dialog.getByLabelText("방학 시작 주 주"), { target: { value: "3" } });
+  expect(dialog.getByLabelText("방학 시작 주 주")).toHaveDisplayValue("4째 주 (12/21~12/27)");
+  expect(dialog.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
+  fireEvent.change(dialog.getByLabelText("2027년 시급 (원)"), { target: { value: "10500" } });
+  expect(dialog.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
+  fireEvent.click(dialog.getByRole("button", { name: "만들기" }));
+  const august = await screen.findByLabelText("2026년 8월");
   // 시작 주 전 날짜는 입력할 수 없다.
   expect(within(august).queryByLabelText("8월 16일 근로 시간")).not.toBeInTheDocument();
   expect(within(august).getByLabelText("8월 17일 근로 시간")).toBeInTheDocument();
@@ -126,6 +133,7 @@ it("새 계획을 만들어 선택한다", async () => {
   expect(plans[1]).toMatchObject({
     start: "2026-08-17",
     end: "2027-02-28",
+    vacationStart: "2026-12-21",
     hourlyWages: { "2026": 10320, "2027": 10500 },
   });
   expect(plans[1]!.months.map((m) => m.month)).toEqual([
@@ -144,6 +152,7 @@ it("연도마다 다른 시급으로 월 급여를 계산한다", async () => {
   await screen.findByText("556h");
   fireEvent.click(screen.getByRole("button", { name: "계획 설정" }));
   expect(screen.getByLabelText("시작 주 주")).toHaveDisplayValue("1째 주 (9/1~9/6)");
+  expect(screen.getByLabelText("방학 시작 주 주")).toHaveDisplayValue("1째 주 (12/1~12/6)");
   fireEvent.change(screen.getByLabelText("2027년 시급 (원)"), { target: { value: "11000" } });
   fireEvent.click(screen.getByRole("button", { name: "적용" }));
   // 1월 112h, 2월 119h에만 11,000원을 적용한다.
@@ -151,4 +160,23 @@ it("연도마다 다른 시급으로 월 급여를 계산한다", async () => {
   expect(screen.getByText("₩5,895,000")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved().hourlyWages).toEqual({ "2026": 10320, "2027": 11000 });
+});
+
+it("방학 시작 주를 달 중간으로 옮기면 그 전 주간만 월 상한을 적용한다", async () => {
+  setup();
+  await screen.findByText("556h");
+  // 월 열에는 학기 중·방학 표시 없이 월만 적는다.
+  expect(screen.getByRole("rowheader", { name: "12월" })).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: /구분$/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "계획 설정" }));
+  fireEvent.change(screen.getByLabelText("방학 시작 주 주"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "적용" }));
+  // 12월 1~2째 주(12/1~12/13) 39h만 상한 대상이라 12월 인정 시간은 85h 그대로다.
+  const december = await screen.findByRole("article", { name: "2026년 12월" });
+  expect(within(december).getByText("12/14부터 방학")).toBeInTheDocument();
+  expect(within(december).getByText("학기 중 기본 시간")).toBeInTheDocument();
+  expect(within(december).getByText("방학 기본 시간")).toBeInTheDocument();
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved().vacationStart).toBe("2026-12-14");
+  expect(screen.getByText("556h")).toBeInTheDocument();
 });

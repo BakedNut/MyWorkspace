@@ -433,15 +433,17 @@ class ApiIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(content().json("{\"plans\":[]}"));
     String month =
-        "{\"month\":\"%s\",\"type\":\"%s\",\"defaults\":[3.5,1.5,6.5,3.5,7,0,0],"
+        "{\"month\":\"%s\",\"defaults\":[3.5,1.5,6.5,3.5,7,0,0],"
+            + "\"vacationDefaults\":[7,7,7,7,%s,0,0],"
             + "\"weekTags\":[\"semester\",null,null,null,null,null]}";
     String plan =
         "{\"id\":\"%s\",\"name\":\"26-2\",\"start\":\"2026-09-07\",\"end\":\"2026-10-31\","
+            + "\"vacationStart\":\"2026-10-19\","
             + "\"hourlyWages\":{\"2026\":10320},\"totalHours\":640,\"semesterCap\":80,"
             + "\"months\":["
-            + month.formatted("2026-09", "semester")
+            + month.formatted("2026-09", "7")
             + ","
-            + month.formatted("2026-10", "vacation")
+            + month.formatted("2026-10", "0")
             + "],\"hours\":{%s}}";
     String valid = "{\"plans\":[" + plan.formatted("a", "\"2026-09-07\":1.5,\"2026-10-31\":7") + "]}";
     mvc.perform(
@@ -461,7 +463,8 @@ class ApiIntegrationTest {
             "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":25") + "]}",
             "{\"plans\":[" + plan.formatted("a", "\"2026-02-30\":1") + "]}",
             valid.replace("2026-10\"", "2026-12\""),
-            valid.replace("\"vacation\"", "\"holiday\""),
+            valid.replace("[7,7,7,7,0,0,0]", "[7,7,7,7,0.2,0,0]"),
+            valid.replace("\"vacationStart\":\"2026-10-19\"", "\"vacationStart\":\"2026-09-06\""),
             valid.replace("\"semester\",null", "\"weekend\",null"),
             "{\"plans\":[" + plan.formatted("a", "\"2026-09-06\":1") + "]}",
             valid.replace("\"end\":\"2026-10-31\"", "\"end\":\"2026-09-01\""),

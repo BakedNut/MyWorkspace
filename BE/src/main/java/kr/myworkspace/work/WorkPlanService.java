@@ -12,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkPlanService {
-  static final Set<String> TYPES = Set.of("semester", "vacation");
   static final Set<String> TAGS = Set.of("mon-thu", "mon-fri", "semester", "special", "off-term");
   final DocumentStore docs;
 
@@ -32,6 +31,8 @@ public class WorkPlanService {
       ApiException.require(
           plan.name().codePoints().noneMatch(Character::isISOControl), "계획 이름을 줄바꿈 없이 입력하세요.");
       ApiException.require(!plan.start().isAfter(plan.end()), "마지막 주는 시작 주보다 늦어야 합니다.");
+      ApiException.require(
+          !plan.vacationStart().isBefore(plan.start()), "방학 시작 주는 계획 시작 주 이후로 정하세요.");
       Set<String> years = new HashSet<>();
       for (int y = plan.start().getYear(); y <= plan.end().getYear(); y++) years.add(String.valueOf(y));
       ApiException.require(
@@ -52,9 +53,10 @@ public class WorkPlanService {
       for (int i = 0; i < plan.months().size(); i++) {
         var month = plan.months().get(i);
         ApiException.require(month.month().equals(first.plusMonths(i)), "계획 월은 연속해야 합니다.");
-        ApiException.require(TYPES.contains(month.type()), "학기 중·방학 구분을 확인하세요.");
         ApiException.require(
-            month.defaults().stream().allMatch(WorkPlanService::dayHours), "요일별 기본 시간을 확인하세요.");
+            month.defaults().stream().allMatch(WorkPlanService::dayHours)
+                && month.vacationDefaults().stream().allMatch(WorkPlanService::dayHours),
+            "요일별 기본 시간을 확인하세요.");
         ApiException.require(
             month.weekTags().stream().allMatch(t -> t == null || TAGS.contains(t)), "주 분류를 확인하세요.");
       }

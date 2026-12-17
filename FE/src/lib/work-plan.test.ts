@@ -63,23 +63,36 @@ describe("work plan", () => {
 
   it("creates a week-based plan and keeps hours and wages when resizing", () => {
     const plan = {
-      ...newPlan("p", "27-1", "2026-12-21", "2027-03-07"),
-      hours: { "2026-12-21": 7, "2027-01-04": 7, "2027-03-02": 2 },
+      ...newPlan("p", "26-2", "2026-08-17", "2027-02-28", "2026-12-21"),
+      hours: { "2026-08-17": 7, "2027-01-04": 7, "2027-02-02": 2 },
     };
-    expect(plan.months.map((m) => [m.month, m.type])).toEqual([
-      ["2026-12", "vacation"],
-      ["2027-01", "vacation"],
-      ["2027-02", "vacation"],
-      ["2027-03", "semester"],
+    expect(plan.months.map((m) => m.month)).toEqual([
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+      "2026-12",
+      "2027-01",
+      "2027-02",
     ]);
+    // 방학 시작(12/21) 전 주만 "학기 중 근로 주"로 시작한다.
+    expect(plan.months[4]!.weekTags).toEqual([
+      "semester",
+      "semester",
+      "semester",
+      null,
+      null,
+      null,
+    ]);
+    expect(plan.months[5]!.weekTags.every((t) => t === null)).toBe(true);
     expect(plan.hourlyWages).toEqual({ "2026": 10320, "2027": 10320 });
     const resized = resizePlan(
       { ...plan, hourlyWages: { "2026": 10320, "2027": 10600 } },
       "2027-01-04",
-      "2027-03-07",
+      "2027-02-28",
     );
-    expect(resized.months.map((m) => m.month)).toEqual(["2027-01", "2027-02", "2027-03"]);
-    expect(resized.hours).toEqual({ "2027-01-04": 7, "2027-03-02": 2 });
+    expect(resized.months.map((m) => m.month)).toEqual(["2027-01", "2027-02"]);
+    expect(resized.hours).toEqual({ "2027-01-04": 7, "2027-02-02": 2 });
     expect(resized.hourlyWages).toEqual({ "2027": 10600 });
     expect(resizePlan(resized, "2027-01-04", "2028-01-02").hourlyWages).toEqual({
       "2027": 10600,
@@ -89,7 +102,7 @@ describe("work plan", () => {
 
   it("counts only days inside the plan and pays each month by its year", () => {
     const plan = {
-      ...newPlan("p", "26-2", "2026-12-17", "2027-01-10"),
+      ...newPlan("p", "26-2", "2026-12-17", "2027-01-10", "2026-12-17"),
       hourlyWages: { "2026": 10000, "2027": 11000 },
       hours: { "2026-12-16": 7, "2026-12-17": 7, "2027-01-04": 5 },
     };
@@ -104,17 +117,60 @@ describe("work plan", () => {
     expect(filled.hours["2026-12-18"]).toBe(7);
   });
 
-  it("upgrades plans saved before week periods and yearly wages", () => {
-    const { start: _s, end: _e, hourlyWages: _w, ...rest } = seedWorkPlan();
-    const legacy = { ...rest, hourlyWage: 10030 } as unknown as WorkPlan;
+  it("caps only the weeks before vacation starts", () => {
+    // 2026-12-14(3째 주 월요일)부터 방학.
+    const base = newPlan("p", "x", "2026-12-01", "2026-12-31", "2026-12-14");
+    const semesterDays = ["01", "02", "03", "04", "07", "08", "09", "10", "11"];
+    const over = {
+      ...base,
+      hours: {
+        ...Object.fromEntries(semesterDays.map((d) => [`2026-12-${d}`, 10])),
+        "2026-12-14": 10,
+        "2026-12-15": 5,
+      },
+    };
+    expect(planSummary(over).months[0]).toMatchObject({
+      semester: 90,
+      vacation: 15,
+      total: 105,
+      counted: 95,
+      capped: true,
+    });
+    const allVacation = { ...over, vacationStart: "2026-12-01" };
+    expect(planSummary(allVacation).months[0]).toMatchObject({ counted: 105, capped: false });
+    const noVacation = { ...over, vacationStart: "2027-01-01" };
+    expect(planSummary(noVacation).months[0]).toMatchObject({ counted: 80, capped: true });
+
+    const month = { ...base.months[0]!, defaults: [1, 1, 1, 1, 1, 0, 0] };
+    const filled = fillMonth({ ...base, months: [month] }, month, new Set());
+    expect(filled.hours["2026-12-11"]).toBe(1);
+    expect(filled.hours["2026-12-14"]).toBe(7);
+    expect(filled.hours["2026-12-19"]).toBe(0);
+  });
+
+  it("upgrades plans saved before week periods, yearly wages and vacation start", () => {
+    const seed = seedWorkPlan();
+    const { start: _s, end: _e, hourlyWages: _w, vacationStart: _v, ...rest } = seed;
+    const legacy = {
+      ...rest,
+      hourlyWage: 10030,
+      months: seed.months.map(({ vacationDefaults: _d, ...m }, i) => ({
+        ...m,
+        type: i < 3 ? "semester" : "vacation",
+      })),
+    } as unknown as WorkPlan;
     const plan = normalizePlan(legacy);
     expect(plan).toMatchObject({
       start: "2026-09-01",
       end: "2027-02-28",
+      vacationStart: "2026-12-01",
       hourlyWages: { "2026": 10030, "2027": 10030 },
     });
     expect("hourlyWage" in plan).toBe(false);
+    expect(plan.months.some((m) => "type" in m)).toBe(false);
+    expect(plan.months[3]!.vacationDefaults).toEqual(seed.months[3]!.defaults);
     expect(validatePlans({ plans: [plan] })).toBeNull();
+    expect(planSummary(plan).used).toBe(556);
   });
 
   it("validates like the server", () => {
@@ -128,6 +184,7 @@ describe("work plan", () => {
     ).toMatch("기간");
     expect(validatePlans({ plans: [{ ...plan, hourlyWages: { "2026": 10320 } }] })).toMatch("시급");
     expect(validatePlans({ plans: [{ ...plan, end: "2026-08-31" }] })).toMatch("마지막 주");
+    expect(validatePlans({ plans: [{ ...plan, vacationStart: "2026-08-31" }] })).toMatch("방학");
     expect(
       validatePlans({ plans: [{ ...plan, months: plan.months.filter((_, i) => i !== 1) }] }),
     ).toMatch("연속");
