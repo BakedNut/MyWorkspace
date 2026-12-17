@@ -48,7 +48,7 @@ class MySqlIntegrationTest {
 
   @Test
   void migrationsAndConcurrentCalendarAndWolRequestsUseRealMysqlLocks() throws Exception {
-    assertThat(flyway.info().applied()).hasSize(9);
+    assertThat(flyway.info().applied()).hasSize(10);
     var date = LocalDate.of(2026, 11, 12);
     var input = new EventInput("cal-icloud", "original", date, true, null, null, null, null);
     var created =
