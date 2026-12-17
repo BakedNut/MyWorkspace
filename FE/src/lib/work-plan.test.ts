@@ -166,10 +166,16 @@ describe("work plan", () => {
     const noVacation = { ...over, vacationStart: "2027-01-01" };
     expect(planSummary(noVacation).months[0]).toMatchObject({ counted: 80, capped: true });
 
-    const custom = { ...base, defaults: [1, 1, 1, 1, 1, 0, 0] };
+    const custom = {
+      ...base,
+      defaults: [1, 1, 1, 1, 1, 9, 9],
+      vacationDefaults: [7, 7, 7, 7, 7, 9, 9],
+    };
     const filled = fillMonth(custom, custom.months[0]!, new Set());
     expect(filled.hours["2026-12-11"]).toBe(1);
     expect(filled.hours["2026-12-14"]).toBe(7);
+    // 주말은 저장된 기본 시간과 관계없이 0으로 채운다.
+    expect(filled.hours["2026-12-12"]).toBe(0);
     expect(filled.hours["2026-12-19"]).toBe(0);
   });
 

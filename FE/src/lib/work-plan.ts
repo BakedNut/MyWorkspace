@@ -103,14 +103,16 @@ export function planSummary(plan: WorkPlan) {
 
 /**
  * 그 달의 계획 기간 날짜를 덮어쓴다. 방학 전은 학기 중 기본 시간, 방학부터는 방학 기본 시간을 쓰고
- * 공휴일은 0으로 둔다.
+ * 주말과 공휴일은 0으로 둔다.
  */
 export function fillMonth(plan: WorkPlan, m: WorkMonth, holidays: ReadonlySet<DateKey>): WorkPlan {
   const hours = { ...plan.hours };
   for (const key of monthWeeks(m.month).flat()) {
     if (!key || !inPlan(plan, key)) continue;
     const defaults = isVacation(plan, key) ? plan.vacationDefaults : plan.defaults;
-    hours[key] = holidays.has(key) ? 0 : (defaults[(weekday(key) + 6) % 7] ?? 0);
+    const day = (weekday(key) + 6) % 7; // 월요일 0
+    // 주말 기본 시간은 입력받지 않으므로 예전에 저장된 값이 있어도 쓰지 않는다.
+    hours[key] = holidays.has(key) || day >= 5 ? 0 : (defaults[day] ?? 0);
   }
   return { ...plan, hours };
 }

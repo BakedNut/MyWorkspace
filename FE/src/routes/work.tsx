@@ -383,8 +383,8 @@ function DefaultHours({ plan, onChange }: { plan: WorkPlan; onChange(plan: WorkP
         {rows.map((row) => (
           <fieldset key={row.key}>
             <legend className="text-sm font-medium">{row.label} 기본 시간</legend>
-            <div className="mt-1 grid grid-cols-7 gap-1">
-              {DAYS.map((d, i) => (
+            <div className="mt-1 grid grid-cols-5 gap-1">
+              {DAYS.slice(0, 5).map((d, i) => (
                 <label key={d} className="text-center text-xs text-muted-foreground">
                   <span className={dayColor(i)}>{d}</span>
                   <HoursInput

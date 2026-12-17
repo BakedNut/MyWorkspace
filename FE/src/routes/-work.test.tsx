@@ -187,6 +187,8 @@ it("방학 시작 주를 달 중간으로 옮기면 그 전 주간만 월 상한
   const defaults = screen.getByRole("region", { name: "요일별 기본 시간" });
   expect(within(defaults).getByText("학기 중 기본 시간")).toBeInTheDocument();
   expect(within(defaults).getByText("방학 기본 시간")).toBeInTheDocument();
+  expect(within(defaults).getByLabelText("방학 금요일 기본 시간")).toBeInTheDocument();
+  expect(within(defaults).queryByLabelText(/[토일]요일 기본 시간/)).not.toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved().vacationStart).toBe("2026-12-14");
   expect(screen.getByText("556h")).toBeInTheDocument();
