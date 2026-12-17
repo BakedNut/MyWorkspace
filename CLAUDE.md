@@ -1,13 +1,13 @@
 # MyWorkspace 개발 인수인계
 
-MyWorkspace는 개인 일정·학교 시간표·사이트 바로가기·Proxmox 상태·PC 깨우기를 한곳에서 관리하는 개인 웹앱이다. GitHub 저장소는 `BakedNut/MyWorkspace`다. 작업을 시작할 때 [AGENTS.md](AGENTS.md)와 현재 브랜치를 확인하고, 아래 이력은 과거 변경의 배경을 파악하는 데 사용한다.
+MyWorkspace는 개인 일정·학교 시간표·사이트 바로가기·근로장학 계획·Proxmox 상태·PC 깨우기를 한곳에서 관리하는 개인 웹앱이다. GitHub 저장소는 `BakedNut/MyWorkspace`다. 작업을 시작할 때 [AGENTS.md](AGENTS.md)와 현재 브랜치를 확인하고, 아래 이력은 과거 변경의 배경을 파악하는 데 사용한다.
 
 ## 코드에서 시작할 곳
 
 | 영역 | 경로와 역할 |
 | --- | --- |
 | 프론트엔드 | `FE/src/routes/`는 페이지, `FE/src/components/`는 공통 UI와 모달, `FE/src/api/`는 REST·목업 클라이언트, `FE/src/lib/`는 화면 로직과 유틸리티 |
-| 백엔드 | `BE/src/main/java/kr/myworkspace/` 아래 `auth`, `calendar`, `shortcuts`, `server`, `wol`, `settings`, `common`에서 기능별로 관리 |
+| 백엔드 | `BE/src/main/java/kr/myworkspace/` 아래 `auth`, `calendar`, `shortcuts`, `server`, `wol`, `work`, `settings`, `common`에서 기능별로 관리 |
 | DB | `BE/src/main/resources/db/migration/`의 Flyway 스크립트로 스키마 관리. 기존 설치의 변경에는 다음 버전의 마이그레이션을 추가 |
 | 운영 | `BE/deploy/`는 LXC 배포·테스트 배포·백업, `FE/deploy/nginx.conf`는 운영 웹·API 전달 설정 |
 | 검증 | `.github/workflows/be.yml`, `.github/workflows/fe.yml` 및 [브라우저 검증 기록](FE/design-qa.md) |
@@ -25,6 +25,7 @@ BE는 기능별 패키지 안에서 Controller가 HTTP 입력과 응답을, Serv
 | 백엔드 구조 재배치 | 기존 화면과 API를 유지하면서 클래스들을 기능별 패키지로 옮겼다. 이어진 리뷰에서 일정·iCloud 동시성, 모니터링 수집과 이력 저장, WOL 전송 및 배포 복구를 검토했다. | `29142fb`, `e3bab9c`, [PR #3](https://github.com/BakedNut/MyWorkspace/pull/3) |
 | 바로가기 추가 | 사이트 URL과 이름, 접을 수 있는 분류, 드래그·키보드 정리, 서버 파비콘 캐시를 구현했다. 기능 브랜치를 별도 포트에 반복 배포해 사용자가 확인했다. 이후 리뷰에서 다중 탭 저장 충돌과 아이콘 수집·재시도 등을 보완했다. | [PR #7](https://github.com/BakedNut/MyWorkspace/pull/7) |
 | 배포와 복구 보강 | 출시 리뷰에 맞춰 테스트 DB 사전 검사, 배포 파일 검증과 실패 복구, 운영 DB의 격리 복원과 암호화 데이터 인증을 강화했다. 큰 바로가기 목록의 충돌 병합은 Web Worker로 옮겼다. 보완 PR들을 `develop`에 통합한 뒤 출시 PR을 스쿼시 병합했다. | [PR #8](https://github.com/BakedNut/MyWorkspace/pull/8), [PR #9](https://github.com/BakedNut/MyWorkspace/pull/9)~[PR #19](https://github.com/BakedNut/MyWorkspace/pull/19) |
+| 근로장학 계획 | 엑셀 「국가근로장학 사업 기획표」를 분석해 같은 계산을 하는 `/work` 페이지를 만들었다. 테스트 배포에서 받은 피드백으로 기간·방학 시작을 주 단위로 고르고, 시급을 연도별로 두고, 월 상한은 방학 전 주간에만 적용하고, 기본 시간은 계획에 한 번만 두도록 바꿨다. 두 번의 코드 리뷰로 자동 저장 순서·떠날 때 저장·서버 상한 검사를 보완했다. 테스트 배포를 막던 Hikari 환경변수 검사는 별도 수정 PR로 고쳤다. | [PR #24](https://github.com/BakedNut/MyWorkspace/pull/24), [PR #25](https://github.com/BakedNut/MyWorkspace/pull/25) |
 
 화면에서 제거된 동작도 변경 배경으로 기억한다. 기존 브라우저 데이터 가져오기 UI는 제거했고, WOL은 패킷 전송 결과까지 표시한다. 바로가기 저장은 보드의 revision을 확인하며, 충돌 처리와 파비콘 상태 계약은 [FE 안내](FE/README.md#바로가기)와 [BE 안내](BE/README.md#바로가기-api)에 정리돼 있다.
 
