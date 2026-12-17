@@ -112,6 +112,37 @@ class PreviewDatabaseCheckTest {
   }
 
   @Test
+  void acceptsPoolTuningFromEnvironmentVariablesButNotConnectionOverrides() throws Exception {
+    var tuning = environment("myworkspace_preview", "myworkspace_preview");
+    tuning
+        .getPropertySources()
+        .addFirst(
+            new org.springframework.core.env.SystemEnvironmentPropertySource(
+                "systemEnvironment",
+                java.util.Map.of(
+                    "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE", "2",
+                    "SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE", "1")));
+    PreviewDatabaseCheck.verify(tuning);
+    for (String variable :
+        new String[] {
+          "SPRING_DATASOURCE_HIKARI_JDBC_URL",
+          "SPRING_DATASOURCE_HIKARI_DATA_SOURCE_PROPERTIES_URL",
+          "SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL"
+        }) {
+      var settings = environment("myworkspace_preview", "myworkspace_preview");
+      settings
+          .getPropertySources()
+          .addFirst(
+              new org.springframework.core.env.SystemEnvironmentPropertySource(
+                  "systemEnvironment", java.util.Map.of(variable, url("myworkspace"))));
+      assertThatThrownBy(() -> PreviewDatabaseCheck.verify(settings))
+          .as(variable)
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("Hikari");
+    }
+  }
+
+  @Test
   void standaloneBootstrapRejectsFlywayUrlOverrideBeforeMigrations() {
     assertThatThrownBy(
             () ->
