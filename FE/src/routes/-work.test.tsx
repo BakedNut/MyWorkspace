@@ -99,6 +99,10 @@ it("저장에 실패하면 입력을 유지하고 다시 저장할 수 있다", 
 });
 
 it("새 계획을 만들어 선택한다", async () => {
+  // HTTP 테스트 환경처럼 crypto.randomUUID를 쓸 수 없어도 만들 수 있어야 한다.
+  vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+    throw new TypeError("crypto.randomUUID is not a function");
+  });
   setup();
   await screen.findByText("556h");
   fireEvent.click(screen.getByRole("button", { name: "새 계획" }));

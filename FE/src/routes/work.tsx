@@ -566,7 +566,9 @@ function PlanDialog({
       return setError("기간은 1~12개월로 정하세요.");
     if (!Number.isInteger(numbers[0]) || numbers.some((n) => !(n > 0) || !Number.isInteger(n * 2)))
       return setError("시급·전체 가능 시간·월 상한을 확인하세요.");
-    const base = plan ?? newPlan(crypto.randomUUID(), name, start, months);
+    // crypto.randomUUID는 HTTPS에서만 있어 HTTP 테스트 환경에서도 되는 방식으로 만든다.
+    const id = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const base = plan ?? newPlan(id, name, start, months);
     onSave({
       ...resizePlan(base, start, months),
       name: name.trim(),
