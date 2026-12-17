@@ -10,7 +10,7 @@ Java 21 · Spring Boot · Spring Security · JPA · JdbcTemplate · MySQL을 사
 
 ## 구조
 
-인증(`auth`)·일정/시간표(`calendar`)·서버 상태(`server`)·바로가기(`shortcuts`)·WOL(`wol`)·사이트 설정(`settings`)을 기능별 패키지로 관리합니다. 각 기능 안에서 Controller·Service·Repository·데이터 클래스를 파일별로 구분하며 공통 저장·암호화·오류 처리는 `common`에 둡니다.
+인증(`auth`)·일정/시간표(`calendar`)·서버 상태(`server`)·바로가기(`shortcuts`)·WOL(`wol`)·근로장학 계획(`work`)·사이트 설정(`settings`)을 기능별 패키지로 관리합니다. 각 기능 안에서 Controller·Service·Repository·데이터 클래스를 파일별로 구분하며 공통 저장·암호화·오류 처리는 `common`에 둡니다.
 
 구조 선택 이유와 호출 방향, 새 코드를 추가할 위치는 구조 안내에 설명합니다. 구조 변경 후에는 BE 디렉터리에서 clean 빌드로 검증합니다. [백엔드 구조 안내](docs/architecture.md)
 
@@ -24,6 +24,7 @@ Java 21 · Spring Boot · Spring Security · JPA · JdbcTemplate · MySQL을 사
 - 한 과목에 여러 수업 시간을 저장하며 각 시간의 휴강일·강의실과 전체 시간 겹침을 검사합니다. 기존 시간표도 읽을 수 있습니다.
 - iCloud 연결은 웹 설정에서 진행합니다. 일반 일정은 편집하고 반복·여러 날·초대 일정은 조회합니다.
 - 비밀번호 변경은 기존 비밀번호 또는 등록한 Google OTP로 확인합니다. OTP 등록도 별도 확인 절차를 거칩니다.
+- 국가근로장학 계획을 `work-plans` 문서에 저장합니다. 인증된 `GET /api/work-plans`와 CSRF가 필요한 `PUT /api/work-plans`로 목록 전체를 조회·저장합니다. 계획마다 시작·마지막 날짜(`start`·`end`), 방학 시작일(`vacationStart`), 연도별 시급(`hourlyWages`), 학기 중·방학 요일별 기본 시간(`defaults`·`vacationDefaults`)을 저장합니다. 방학 시작일이 계획 시작 전이면 거부합니다. 다음 값은 거부합니다: 중복 ID, 연속하지 않거나 12개월을 넘는 기간, 시작·마지막 날짜와 맞지 않는 월 목록, 기간의 연도와 맞지 않는 시급, 기간 밖 날짜, 0~24시간 범위 밖이거나 30분 단위가 아닌 시간, 정해지지 않은 주 분류. 월 상한과 급여 계산은 화면에서 합니다.
 - 사이트 이름을 서버에 저장합니다. 로그인 화면에서 사용할 이름 조회만 공개하고 변경은 기존 인증과 CSRF 보호를 적용합니다. 공백만 있는 값·제어 문자·40자를 넘는 이름은 거부합니다.
 - 서버 기록은 `1m · 15m · 1H · 6H · 12H · 1D · 1W · 1M` 범위를 지원합니다. 1H는 1분, 6H는 5분, 12H는 10분 단위의 평균 기록을 반환하며 누락 구간은 비어 있는 값으로 유지합니다.
 

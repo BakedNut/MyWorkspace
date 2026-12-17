@@ -214,3 +214,27 @@ export interface ShortcutBoard {
   revision: number;
   groups: ShortcutGroup[];
 }
+
+// ---------- /api/work-plans ----------
+export type WorkWeekTag = "mon-thu" | "mon-fri" | "semester";
+export interface WorkMonth {
+  month: string; // YYYY-MM
+  weekTags: (WorkWeekTag | null)[]; // 1~6째 주
+}
+export interface WorkPlan {
+  id: string;
+  name: string;
+  start: DateKey; // 시작 주의 첫날
+  end: DateKey; // 마지막 주의 끝날
+  vacationStart: DateKey; // 방학 시작 주의 첫날. 이날부터 월 상한에서 뺀다. 기간 뒤면 방학 없음.
+  hourlyWages: Record<string, number>; // 연도("2026") → 시급
+  defaults: number[]; // 학기 중 요일별 기본 시간, 월~일 7개
+  vacationDefaults: number[]; // 방학 요일별 기본 시간, 월~일 7개
+  totalHours: number;
+  semesterCap: number;
+  months: WorkMonth[];
+  hours: Record<DateKey, number>;
+}
+export interface WorkPlans {
+  plans: WorkPlan[];
+}
