@@ -227,7 +227,9 @@ export interface WorkMonth {
 export interface WorkPlan {
   id: string;
   name: string;
-  hourlyWage: number;
+  start: DateKey; // 시작 주의 첫날
+  end: DateKey; // 마지막 주의 끝날
+  hourlyWages: Record<string, number>; // 연도("2026") → 시급
   totalHours: number;
   semesterCap: number;
   months: WorkMonth[];

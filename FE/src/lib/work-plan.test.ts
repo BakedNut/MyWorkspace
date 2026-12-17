@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { seedWorkPlan } from "@/api/mock/seed";
+import type { WorkPlan } from "@/types/domain";
 import {
   fillMonth,
   monthWeeks,
   newPlan,
+  normalizePlan,
   planSummary,
   resizePlan,
   validatePlans,
+  weekIndexOf,
+  weekRange,
 } from "./work-plan";
 
 describe("work plan", () => {
@@ -49,20 +53,68 @@ describe("work plan", () => {
     expect(filled.hours["2026-09-01"]).toBe(plan.hours["2026-09-01"]);
   });
 
-  it("creates semester and vacation months and keeps hours when resizing", () => {
+  it("picks weeks within a month like the spreadsheet", () => {
+    // 2026-08-01은 토요일이라 1째 주는 1~2일, 4째 주는 17~23일이다.
+    expect(weekRange("2026-08", 0)).toEqual({ first: "2026-08-01", last: "2026-08-02" });
+    expect(weekRange("2026-08", 3)).toEqual({ first: "2026-08-17", last: "2026-08-23" });
+    expect(weekRange("2026-08", 5)).toEqual({ first: "2026-08-31", last: "2026-08-31" });
+    expect(weekIndexOf("2026-08-20")).toBe(3);
+  });
+
+  it("creates a week-based plan and keeps hours and wages when resizing", () => {
     const plan = {
-      ...newPlan("p", "27-1", "2027-02", 3),
-      hours: { "2027-02-01": 7, "2027-03-02": 2 },
+      ...newPlan("p", "27-1", "2026-12-21", "2027-03-07"),
+      hours: { "2026-12-21": 7, "2027-01-04": 7, "2027-03-02": 2 },
     };
     expect(plan.months.map((m) => [m.month, m.type])).toEqual([
+      ["2026-12", "vacation"],
+      ["2027-01", "vacation"],
       ["2027-02", "vacation"],
       ["2027-03", "semester"],
-      ["2027-04", "semester"],
     ]);
-    const resized = resizePlan(plan, "2027-03", 2);
-    expect(resized.months.map((m) => m.month)).toEqual(["2027-03", "2027-04"]);
-    expect(resized.hours).toEqual({ "2027-03-02": 2 });
-    expect(newPlan("p", "x", "2026-12", 2).months[1]?.month).toBe("2027-01");
+    expect(plan.hourlyWages).toEqual({ "2026": 10320, "2027": 10320 });
+    const resized = resizePlan(
+      { ...plan, hourlyWages: { "2026": 10320, "2027": 10600 } },
+      "2027-01-04",
+      "2027-03-07",
+    );
+    expect(resized.months.map((m) => m.month)).toEqual(["2027-01", "2027-02", "2027-03"]);
+    expect(resized.hours).toEqual({ "2027-01-04": 7, "2027-03-02": 2 });
+    expect(resized.hourlyWages).toEqual({ "2027": 10600 });
+    expect(resizePlan(resized, "2027-01-04", "2028-01-02").hourlyWages).toEqual({
+      "2027": 10600,
+      "2028": 10600,
+    });
+  });
+
+  it("counts only days inside the plan and pays each month by its year", () => {
+    const plan = {
+      ...newPlan("p", "26-2", "2026-12-17", "2027-01-10"),
+      hourlyWages: { "2026": 10000, "2027": 11000 },
+      hours: { "2026-12-16": 7, "2026-12-17": 7, "2027-01-04": 5 },
+    };
+    const [dec, jan] = planSummary(plan).months;
+    // 12월 1~2째 주는 계획 전이라 null, 3째 주(14~20일)는 17일만 센다.
+    expect(dec?.weeks.slice(0, 3)).toEqual([null, null, 7]);
+    expect(dec).toMatchObject({ total: 7, wage: 10000, pay: 70_000 });
+    expect(jan).toMatchObject({ total: 5, wage: 11000, pay: 55_000 });
+    expect(planSummary(plan).pay).toBe(125_000);
+    const filled = fillMonth(plan, plan.months[0]!, new Set());
+    expect(filled.hours["2026-12-15"]).toBeUndefined();
+    expect(filled.hours["2026-12-18"]).toBe(7);
+  });
+
+  it("upgrades plans saved before week periods and yearly wages", () => {
+    const { start: _s, end: _e, hourlyWages: _w, ...rest } = seedWorkPlan();
+    const legacy = { ...rest, hourlyWage: 10030 } as unknown as WorkPlan;
+    const plan = normalizePlan(legacy);
+    expect(plan).toMatchObject({
+      start: "2026-09-01",
+      end: "2027-02-28",
+      hourlyWages: { "2026": 10030, "2027": 10030 },
+    });
+    expect("hourlyWage" in plan).toBe(false);
+    expect(validatePlans({ plans: [plan] })).toBeNull();
   });
 
   it("validates like the server", () => {
@@ -72,7 +124,12 @@ describe("work plan", () => {
     expect(validatePlans({ plans: [{ ...plan, hours: { "2026-09-01": 1.2 } }] })).toMatch("30분");
     expect(validatePlans({ plans: [{ ...plan, hours: { "2027-03-01": 1 } }] })).toMatch("기간");
     expect(
-      validatePlans({ plans: [{ ...plan, months: [plan.months[0]!, plan.months[2]!] }] }),
+      validatePlans({ plans: [{ ...plan, start: "2026-09-07", hours: { "2026-09-01": 1 } }] }),
+    ).toMatch("기간");
+    expect(validatePlans({ plans: [{ ...plan, hourlyWages: { "2026": 10320 } }] })).toMatch("시급");
+    expect(validatePlans({ plans: [{ ...plan, end: "2026-08-31" }] })).toMatch("마지막 주");
+    expect(
+      validatePlans({ plans: [{ ...plan, months: plan.months.filter((_, i) => i !== 1) }] }),
     ).toMatch("연속");
   });
 });

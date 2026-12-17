@@ -106,12 +106,49 @@ it("새 계획을 만들어 선택한다", async () => {
   setup();
   await screen.findByText("556h");
   fireEvent.click(screen.getByRole("button", { name: "새 계획" }));
-  fireEvent.change(screen.getByLabelText("계획 이름 (예: 26-2)"), { target: { value: "27-1" } });
-  fireEvent.change(screen.getByLabelText("시작 월"), { target: { value: "2027-03" } });
+  fireEvent.change(screen.getByLabelText("계획 이름 (예: 26-2)"), { target: { value: "26-2b" } });
+  fireEvent.change(screen.getByLabelText("시작 주 월"), { target: { value: "2026-08" } });
+  fireEvent.change(screen.getByLabelText("시작 주 주"), { target: { value: "3" } });
+  expect(screen.getByLabelText("시작 주 주")).toHaveDisplayValue("4째 주 (8/17~8/23)");
+  fireEvent.change(screen.getByLabelText("마지막 주 월"), { target: { value: "2027-02" } });
+  expect(screen.getByLabelText("마지막 주 주")).toHaveDisplayValue("4째 주 (2/22~2/28)");
+  expect(screen.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
+  fireEvent.change(screen.getByLabelText("2027년 시급 (원)"), { target: { value: "10500" } });
+  expect(screen.getByLabelText("2026년 시급 (원)")).toHaveValue(10320);
   fireEvent.click(screen.getByRole("button", { name: "만들기" }));
-  expect(await screen.findByRole("article", { name: "2027년 8월" })).toBeInTheDocument();
+  const august = await screen.findByRole("article", { name: "2026년 8월" });
+  // 시작 주 전 날짜는 입력할 수 없다.
+  expect(within(august).queryByLabelText("8월 16일 근로 시간")).not.toBeInTheDocument();
+  expect(within(august).getByLabelText("8월 17일 근로 시간")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   const plans = save.mock.calls.at(-1)![0].plans;
-  expect(plans.map((p) => p.name)).toEqual(["26-2", "27-1"]);
-  expect(plans[1]!.months[0]).toMatchObject({ month: "2027-03", type: "semester" });
+  expect(plans.map((p) => p.name)).toEqual(["26-2", "26-2b"]);
+  expect(plans[1]).toMatchObject({
+    start: "2026-08-17",
+    end: "2027-02-28",
+    hourlyWages: { "2026": 10320, "2027": 10500 },
+  });
+  expect(plans[1]!.months.map((m) => m.month)).toEqual([
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11",
+    "2026-12",
+    "2027-01",
+    "2027-02",
+  ]);
+});
+
+it("연도마다 다른 시급으로 월 급여를 계산한다", async () => {
+  setup();
+  await screen.findByText("556h");
+  fireEvent.click(screen.getByRole("button", { name: "계획 설정" }));
+  expect(screen.getByLabelText("시작 주 주")).toHaveDisplayValue("1째 주 (9/1~9/6)");
+  fireEvent.change(screen.getByLabelText("2027년 시급 (원)"), { target: { value: "11000" } });
+  fireEvent.click(screen.getByRole("button", { name: "적용" }));
+  // 1월 112h, 2월 119h에만 11,000원을 적용한다.
+  expect(await screen.findByText("₩1,232,000")).toBeInTheDocument();
+  expect(screen.getByText("₩5,895,000")).toBeInTheDocument();
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved().hourlyWages).toEqual({ "2026": 10320, "2027": 11000 });
 });

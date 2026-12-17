@@ -436,13 +436,14 @@ class ApiIntegrationTest {
         "{\"month\":\"%s\",\"type\":\"%s\",\"defaults\":[3.5,1.5,6.5,3.5,7,0,0],"
             + "\"weekTags\":[\"semester\",null,null,null,null,null]}";
     String plan =
-        "{\"id\":\"%s\",\"name\":\"26-2\",\"hourlyWage\":10320,\"totalHours\":640,\"semesterCap\":80,"
+        "{\"id\":\"%s\",\"name\":\"26-2\",\"start\":\"2026-09-07\",\"end\":\"2026-10-31\","
+            + "\"hourlyWages\":{\"2026\":10320},\"totalHours\":640,\"semesterCap\":80,"
             + "\"months\":["
             + month.formatted("2026-09", "semester")
             + ","
             + month.formatted("2026-10", "vacation")
             + "],\"hours\":{%s}}";
-    String valid = "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":1.5,\"2026-10-31\":7") + "]}";
+    String valid = "{\"plans\":[" + plan.formatted("a", "\"2026-09-07\":1.5,\"2026-10-31\":7") + "]}";
     mvc.perform(
             put("/api/work-plans")
                 .header(SecurityConfig.CLIENT_HEADER, LAN)
@@ -461,7 +462,13 @@ class ApiIntegrationTest {
             "{\"plans\":[" + plan.formatted("a", "\"2026-02-30\":1") + "]}",
             valid.replace("2026-10\"", "2026-12\""),
             valid.replace("\"vacation\"", "\"holiday\""),
-            valid.replace("\"semester\",null", "\"weekend\",null"))) {
+            valid.replace("\"semester\",null", "\"weekend\",null"),
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-06\":1") + "]}",
+            valid.replace("\"end\":\"2026-10-31\"", "\"end\":\"2026-09-01\""),
+            valid.replace("\"start\":\"2026-09-07\"", "\"start\":\"2026-08-31\""),
+            valid.replace("{\"2026\":10320}", "{\"2027\":10320}"),
+            valid.replace("{\"2026\":10320}", "{\"2026\":10320,\"2027\":10500}"),
+            valid.replace("{\"2026\":10320}", "{\"2026\":0}"))) {
       mvc.perform(
               put("/api/work-plans")
                   .header(SecurityConfig.CLIENT_HEADER, LAN)
@@ -471,6 +478,16 @@ class ApiIntegrationTest {
           .andExpect(status().isBadRequest());
     }
     assertThat(docs.findRaw("work-plans").orElseThrow()).isEqualTo(saved);
+    // 기간·연도별 시급 이전에 저장한 계획도 읽을 수 있어야 화면에서 보정할 수 있다.
+    String legacy =
+        saved
+            .replace("\"hourlyWages\":{\"2026\":10320}", "\"hourlyWage\":10320")
+            .replace("\"start\":\"2026-09-07\",\"end\":\"2026-10-31\",", "");
+    assertThat(legacy).contains("\"hourlyWage\":10320").doesNotContain("\"start\"");
+    docs.saveRaw("work-plans", legacy);
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plans[0].name").value("26-2"));
   }
 
   @Test

@@ -33,13 +33,45 @@ export function monthWeeks(month: string): (DateKey | null)[][] {
   return rows;
 }
 
+export const DEFAULT_WAGE = 10320;
+
+export const inPlan = (plan: Pick<WorkPlan, "start" | "end">, key: DateKey) =>
+  key >= plan.start && key <= plan.end;
+
+/** 그 달 N째 주(0부터)의 첫날·끝날. 다른 달 날짜는 제외한다. */
+export function weekRange(month: string, index: number) {
+  const row = (monthWeeks(month)[index] ?? []).filter((k): k is DateKey => k !== null);
+  return { first: row[0], last: row.at(-1) };
+}
+
+/** 날짜가 그 달의 몇째 주(0부터)인지. */
+export const weekIndexOf = (key: DateKey) =>
+  monthWeeks(key.slice(0, 7)).findIndex((row) => row.includes(key));
+
+export function monthsBetween(start: DateKey, end: DateKey) {
+  const months = [start.slice(0, 7)];
+  while (months.at(-1)! < end.slice(0, 7)) months.push(addMonth(months.at(-1)!, 1));
+  return months;
+}
+
+export function planYears(start: DateKey, end: DateKey) {
+  const years: string[] = [];
+  for (let y = Number(start.slice(0, 4)); y <= Number(end.slice(0, 4)); y++) years.push(String(y));
+  return years;
+}
+
+export const wageOf = (plan: WorkPlan, month: string) => plan.hourlyWages[month.slice(0, 4)] ?? 0;
+
 export function monthSummary(plan: WorkPlan, m: WorkMonth) {
-  const weeks = monthWeeks(m.month).map((row) =>
-    row.reduce((sum, key) => sum + (key ? (plan.hours[key] ?? 0) : 0), 0),
-  );
-  const total = weeks.reduce((a, b) => a + b, 0);
+  // 계획 기간 밖의 주는 null.
+  const weeks = monthWeeks(m.month).map((row) => {
+    const days = row.filter((key): key is DateKey => key !== null && inPlan(plan, key));
+    return days.length ? days.reduce((sum, key) => sum + (plan.hours[key] ?? 0), 0) : null;
+  });
+  const total = weeks.reduce<number>((a, b) => a + (b ?? 0), 0);
   const counted = m.type === "semester" ? Math.min(total, plan.semesterCap) : total;
-  return { weeks, total, counted, capped: counted < total, pay: counted * plan.hourlyWage };
+  const wage = wageOf(plan, m.month);
+  return { weeks, total, counted, capped: counted < total, wage, pay: counted * wage };
 }
 
 export function planSummary(plan: WorkPlan) {
@@ -53,11 +85,12 @@ export function planSummary(plan: WorkPlan) {
   };
 }
 
-/** 그 달의 날짜를 요일별 기본 시간으로 덮어쓴다. 공휴일은 0. */
+/** 그 달의 계획 기간 날짜를 요일별 기본 시간으로 덮어쓴다. 공휴일은 0. */
 export function fillMonth(plan: WorkPlan, m: WorkMonth, holidays: ReadonlySet<DateKey>): WorkPlan {
   const hours = { ...plan.hours };
   for (const key of monthWeeks(m.month).flat()) {
-    if (key) hours[key] = holidays.has(key) ? 0 : (m.defaults[(weekday(key) + 6) % 7] ?? 0);
+    if (key && inPlan(plan, key))
+      hours[key] = holidays.has(key) ? 0 : (m.defaults[(weekday(key) + 6) % 7] ?? 0);
   }
   return { ...plan, hours };
 }
@@ -72,28 +105,56 @@ export function newMonth(month: string): WorkMonth {
   };
 }
 
-export function newPlan(id: string, name: string, start: string, count: number): WorkPlan {
-  return {
-    id,
-    name,
-    hourlyWage: 10320,
-    totalHours: 640,
-    semesterCap: 80,
-    months: Array.from({ length: count }, (_, i) => newMonth(addMonth(start, i))),
-    hours: {},
-  };
+export function newPlan(id: string, name: string, start: DateKey, end: DateKey): WorkPlan {
+  return resizePlan(
+    {
+      id,
+      name,
+      start,
+      end,
+      hourlyWages: {},
+      totalHours: 640,
+      semesterCap: 80,
+      months: [],
+      hours: {},
+    },
+    start,
+    end,
+  );
 }
 
-/** 기간을 바꿀 때 기존 월 설정과 범위 안의 시간을 유지한다. */
-export function resizePlan(plan: WorkPlan, start: string, count: number): WorkPlan {
-  const months = Array.from({ length: count }, (_, i) => {
-    const month = addMonth(start, i);
-    return plan.months.find((m) => m.month === month) ?? newMonth(month);
-  });
-  const hours = Object.fromEntries(
-    Object.entries(plan.hours).filter(([key]) => months.some((m) => key.startsWith(m.month))),
+/**
+ * 기간을 바꿀 때 기존 월 설정·기간 안의 시간·연도별 시급을 유지한다.
+ * 새 연도의 시급은 바로 앞 연도 값으로 시작한다.
+ */
+export function resizePlan(plan: WorkPlan, start: DateKey, end: DateKey): WorkPlan {
+  const months = monthsBetween(start, end).map(
+    (month) => plan.months.find((m) => m.month === month) ?? newMonth(month),
   );
-  return { ...plan, months, hours };
+  const hours = Object.fromEntries(
+    Object.entries(plan.hours).filter(([key]) => inPlan({ start, end }, key)),
+  );
+  const hourlyWages: Record<string, number> = {};
+  let previous = Object.values(plan.hourlyWages)[0] ?? DEFAULT_WAGE;
+  for (const year of planYears(start, end)) {
+    previous = plan.hourlyWages[year] ?? previous;
+    hourlyWages[year] = previous;
+  }
+  return { ...plan, start, end, months, hours, hourlyWages };
+}
+
+/** 기간·연도별 시급 이전에 저장한 계획을 현재 형식으로 맞춘다. */
+export function normalizePlan(plan: WorkPlan & { hourlyWage?: number }): WorkPlan {
+  if (plan.start && plan.end && plan.hourlyWages) return plan;
+  const first = plan.months[0]?.month ?? "";
+  const last = plan.months.at(-1)?.month ?? first;
+  const start = plan.start ?? `${first}-01`;
+  const end = plan.end ?? weekRange(last, monthWeeks(last).length - 1).last!;
+  const wage = plan.hourlyWage ?? DEFAULT_WAGE;
+  const hourlyWages =
+    plan.hourlyWages ?? Object.fromEntries(planYears(start, end).map((y) => [y, wage]));
+  const { hourlyWage: _legacy, ...rest } = plan;
+  return { ...rest, start, end, hourlyWages };
 }
 
 /** 서버(WorkPlanService)와 같은 규칙. 첫 오류 메시지를 돌려준다. */
@@ -104,11 +165,16 @@ export function validatePlans(input: WorkPlans): string | null {
     ids.add(plan.id);
     if (!plan.name.trim() || plan.name.length > 20 || /\p{Cc}/u.test(plan.name))
       return "계획 이름을 줄바꿈 없이 1~20자로 입력하세요.";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(plan.start) || !/^\d{4}-\d{2}-\d{2}$/.test(plan.end))
+      return "계획 기간을 확인하세요.";
+    if (plan.start > plan.end) return "마지막 주는 시작 주보다 늦어야 합니다.";
+    const years = planYears(plan.start, plan.end);
+    const wages = Object.entries(plan.hourlyWages);
     if (
-      !(plan.hourlyWage > 0 && plan.hourlyWage <= 1_000_000) ||
-      !Number.isInteger(plan.hourlyWage)
+      wages.length !== years.length ||
+      !wages.every(([y, w]) => years.includes(y) && Number.isInteger(w) && w > 0 && w <= 1_000_000)
     )
-      return "시급을 확인하세요.";
+      return "계획 기간의 연도별 시급을 확인하세요.";
     if (!(
       plan.totalHours > 0 &&
       plan.totalHours <= 10_000 &&
@@ -123,6 +189,8 @@ export function validatePlans(input: WorkPlans): string | null {
       return "학기 중 월 상한을 확인하세요.";
     const first = plan.months[0]?.month;
     if (!first || plan.months.length > 12) return "계획 기간은 1~12개월로 정하세요.";
+    if (first !== plan.start.slice(0, 7) || plan.months.at(-1)!.month !== plan.end.slice(0, 7))
+      return "계획 월이 기간과 맞지 않습니다.";
     for (const [i, m] of plan.months.entries()) {
       if (m.month !== addMonth(first, i)) return "계획 월은 연속해야 합니다.";
       if (m.defaults.length !== 7 || !m.defaults.every(isDayHours))
@@ -131,10 +199,7 @@ export function validatePlans(input: WorkPlans): string | null {
         return "주 분류를 확인하세요.";
     }
     for (const [key, h] of Object.entries(plan.hours)) {
-      if (
-        !plan.months.some((m) => key.startsWith(`${m.month}-`)) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(key)
-      )
+      if (!inPlan(plan, key) || !/^\d{4}-\d{2}-\d{2}$/.test(key))
         return "근로 날짜는 계획 기간 안에 지정하세요.";
       if (!isDayHours(h)) return "근로 시간은 0~24시간, 30분 단위로 입력하세요.";
     }

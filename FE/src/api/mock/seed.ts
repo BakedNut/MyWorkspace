@@ -136,7 +136,9 @@ export const seedWorkPlan = (): WorkPlan => {
   return {
     id: "26-2",
     name: "26-2",
-    hourlyWage: 10320,
+    start: "2026-09-01",
+    end: "2027-02-28",
+    hourlyWages: { "2026": 10320, "2027": 10320 },
     totalHours: 640,
     semesterCap: 80,
     months: [

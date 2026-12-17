@@ -4,16 +4,19 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 
-/** 국가근로장학 학기별 근로 계획. 시간은 0.5시간 단위로 저장한다. */
+/** 국가근로장학 학기별 근로 계획. 기간은 시작 주의 첫날~마지막 주의 끝날, 시급은 연도별, 시간은 0.5시간 단위다. */
 public record WorkPlans(@NotNull @Size(max = 20) List<@NotNull @Valid Plan> plans) {
   public record Plan(
       @NotBlank @Size(max = 64) String id,
       @NotBlank @Size(max = 20) String name,
-      int hourlyWage,
+      @NotNull LocalDate start,
+      @NotNull LocalDate end,
+      @NotNull @Size(min = 1, max = 2) Map<String, @NotNull Integer> hourlyWages,
       double totalHours,
       double semesterCap,
       @NotNull @Size(min = 1, max = 12) List<@NotNull @Valid Month> months,

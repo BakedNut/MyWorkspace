@@ -15,17 +15,23 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { parseKey, WEEKDAYS } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { addDays, parseKey, WEEKDAYS } from "@/lib/time";
 import {
-  addMonth,
+  DEFAULT_WAGE,
   fillMonth,
+  inPlan,
   isDayHours,
+  monthsBetween,
   monthWeeks,
   newPlan,
+  normalizePlan,
   planSummary,
+  planYears,
   resizePlan,
   WEEK_TAGS,
+  weekIndexOf,
+  weekRange,
 } from "@/lib/work-plan";
 import type { DateKey, WorkMonth, WorkPlan, WorkPlans, WorkWeekTag } from "@/types/domain";
 
@@ -48,6 +54,10 @@ const DAYS = [1, 2, 3, 4, 5, 6, 0].map((d) => WEEKDAYS[d]!);
 const hours = (n: number) => `${n.toLocaleString("ko-KR")}h`;
 const won = (n: number) => `₩${n.toLocaleString("ko-KR")}`;
 const monthLabel = (month: string) => `${Number(month.slice(5))}월`;
+const shortDate = (key: DateKey) => {
+  const { m, d } = parseKey(key);
+  return `${m}/${d}`;
+};
 const dayColor = (i: number) => (i === 6 ? "text-cal-holiday" : i === 5 ? "text-primary" : "");
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -66,7 +76,7 @@ function WorkPage() {
   const version = useRef(0);
 
   useEffect(() => {
-    if (data && !draft) setDraft(data);
+    if (data && !draft) setDraft({ plans: data.plans.map(normalizePlan) });
   }, [data, draft]);
 
   const plans = draft?.plans ?? [];
@@ -99,8 +109,8 @@ function WorkPage() {
     return () => clearTimeout(timer);
   }, [state, draft, qc]);
 
-  const from = plan?.months[0] ? `${plan.months[0].month}-01` : undefined;
-  const to = plan?.months.at(-1) ? `${addMonth(plan.months.at(-1)!.month, 1)}-01` : undefined;
+  const from = plan?.start;
+  const to = plan ? addDays(plan.end, 1) : undefined;
   const { data: calendars, isPending: calendarsPending } = useQuery({
     queryKey: ["schedule", "calendars"],
     queryFn: () => api.calendar.listCalendars(),
@@ -238,7 +248,11 @@ function PlanView({
           {plan.name} 학기 기획표
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          시급 {won(plan.hourlyWage)} · 학기 중 월 상한 {hours(plan.semesterCap)}
+          기간 {shortDate(plan.start)} ~ {shortDate(plan.end)} · 시급{" "}
+          {Object.entries(plan.hourlyWages)
+            .map(([year, wage]) => `${year}년 ${won(wage)}`)
+            .join(", ")}{" "}
+          · 학기 중 월 상한 {hours(plan.semesterCap)}
         </p>
         <div className="mt-3 overflow-x-auto rounded-xl border">
           <table className="w-full min-w-[46rem] border-collapse text-sm tabular-nums">
@@ -327,11 +341,11 @@ function WeekCell({
   onTag,
 }: {
   label: string;
-  hours: number | undefined;
+  hours: number | null | undefined;
   tag: WorkWeekTag | null;
   onTag(tag: WorkWeekTag | null): void;
 }) {
-  if (value === undefined) return <td className="bg-muted/40" />;
+  if (value === undefined || value === null) return <td className="border-l bg-muted/40" />;
   return (
     <td className={cn("border-l px-1 py-1 text-center", tag && WEEK_TAGS[tag].className)}>
       <div className="font-medium">{hours(value)}</div>
@@ -405,7 +419,11 @@ function MonthCard({
           {weeks.map((row, w) => (
             <tr key={w}>
               {row.map((key, i) =>
-                key ? (
+                key && !inPlan(plan, key) ? (
+                  <td key={key} className="p-0.5 align-top text-xs text-muted-foreground/50">
+                    {parseKey(key).d}
+                  </td>
+                ) : key ? (
                   <DayCell
                     key={key}
                     date={key}
@@ -418,7 +436,9 @@ function MonthCard({
                   <td key={i} />
                 ),
               )}
-              <td className="bg-warning/20 font-semibold">{s.weeks[w]}</td>
+              <td className={cn("font-semibold", s.weeks[w] !== null && "bg-warning/20")}>
+                {s.weeks[w]}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -448,7 +468,9 @@ function MonthCard({
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           {confirmFill && (
-            <span className="text-xs text-muted-foreground">이 달의 입력을 덮어씁니다.</span>
+            <span className="text-xs text-muted-foreground">
+              이 달 계획 기간의 입력을 덮어씁니다.
+            </span>
           )}
           <Button
             size="sm"
@@ -535,6 +557,54 @@ function HoursInput({
   );
 }
 
+function WeekPicker({
+  id,
+  label,
+  month,
+  week,
+  onMonth,
+  onWeek,
+}: {
+  id: string;
+  label: string;
+  month: string;
+  week: number;
+  onMonth(month: string): void;
+  onWeek(week: number): void;
+}) {
+  const rows = /^\d{4}-\d{2}$/.test(month) ? monthWeeks(month) : [];
+  return (
+    <fieldset className="col-span-2 space-y-1.5">
+      <legend className="text-sm font-medium">{label}</legend>
+      <div className="grid grid-cols-2 gap-2">
+        <Input
+          id={id}
+          type="month"
+          aria-label={`${label} 월`}
+          value={month}
+          onChange={(e) => onMonth(e.target.value)}
+        />
+        <select
+          aria-label={`${label} 주`}
+          className={cn(selectClass, "h-9")}
+          disabled={!rows.length}
+          value={week}
+          onChange={(e) => onWeek(Number(e.target.value))}
+        >
+          {rows.map((_, i) => {
+            const { first, last } = weekRange(month, i);
+            return (
+              <option key={i} value={i}>
+                {i + 1}째 주 ({shortDate(first!)}~{shortDate(last!)})
+              </option>
+            );
+          })}
+        </select>
+      </div>
+    </fieldset>
+  );
+}
+
 function PlanDialog({
   plan,
   onClose,
@@ -548,52 +618,67 @@ function PlanDialog({
 }) {
   const uid = useId();
   const [name, setName] = useState(plan?.name ?? "");
-  const [start, setStart] = useState(plan?.months[0]?.month ?? "");
-  const [count, setCount] = useState(String(plan?.months.length ?? 6));
-  const [wage, setWage] = useState(String(plan?.hourlyWage ?? 10320));
+  const [startMonth, setStartMonth] = useState(plan?.start.slice(0, 7) ?? "");
+  const [startWeek, setStartWeek] = useState(plan ? weekIndexOf(plan.start) : 0);
+  const [endMonth, setEndMonth] = useState(plan?.end.slice(0, 7) ?? "");
+  const [endWeek, setEndWeek] = useState(plan ? weekIndexOf(plan.end) : 0);
+  const [wages, setWages] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(plan?.hourlyWages ?? {}).map(([y, w]) => [y, String(w)])),
+  );
   const [total, setTotal] = useState(String(plan?.totalHours ?? 640));
   const [cap, setCap] = useState(String(plan?.semesterCap ?? 80));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const start = /^\d{4}-\d{2}$/.test(startMonth)
+    ? weekRange(startMonth, startWeek).first
+    : undefined;
+  const end = /^\d{4}-\d{2}$/.test(endMonth) ? weekRange(endMonth, endWeek).last : undefined;
+  const years = start && end && start <= end ? planYears(start, end) : [];
+  // 입력하지 않은 연도는 앞 연도 시급(없으면 기본값)으로 채워 보여 준다.
+  let carried = String(Object.values(plan?.hourlyWages ?? {})[0] ?? DEFAULT_WAGE);
+  const yearWages = years.map((year) => {
+    carried = wages[year] ?? carried;
+    return [year, carried] as const;
+  });
+
   const submit = () => {
-    const months = Number(count);
-    const numbers = [Number(wage), Number(total), Number(cap)];
+    const numbers = [Number(total), Number(cap)];
     if (!name.trim() || name.trim().length > 20)
       return setError("계획 이름을 1~20자로 입력하세요.");
-    if (!/^\d{4}-\d{2}$/.test(start)) return setError("시작 월을 선택하세요.");
-    if (!Number.isInteger(months) || months < 1 || months > 12)
-      return setError("기간은 1~12개월로 정하세요.");
-    if (!Number.isInteger(numbers[0]) || numbers.some((n) => !(n > 0) || !Number.isInteger(n * 2)))
-      return setError("시급·전체 가능 시간·월 상한을 확인하세요.");
+    if (!start || !end) return setError("시작 주와 마지막 주를 선택하세요.");
+    if (start > end) return setError("마지막 주는 시작 주보다 늦어야 합니다.");
+    if (monthsBetween(start, end).length > 12) return setError("기간은 12개월 안으로 정하세요.");
+    if (yearWages.some(([, w]) => !Number.isInteger(Number(w)) || !(Number(w) > 0)))
+      return setError("연도별 시급을 확인하세요.");
+    if (numbers.some((n) => !(n > 0) || !Number.isInteger(n * 2)))
+      return setError("전체 가능 시간·월 상한을 확인하세요.");
     // crypto.randomUUID는 HTTPS에서만 있어 HTTP 테스트 환경에서도 되는 방식으로 만든다.
     const id = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const base = plan ?? newPlan(id, name, start, months);
+    const base = plan ?? newPlan(id, name, start, end);
     onSave({
-      ...resizePlan(base, start, months),
+      ...resizePlan(base, start, end),
       name: name.trim(),
-      hourlyWage: numbers[0]!,
-      totalHours: numbers[1]!,
-      semesterCap: numbers[2]!,
+      hourlyWages: Object.fromEntries(yearWages.map(([y, w]) => [y, Number(w)])),
+      totalHours: numbers[0]!,
+      semesterCap: numbers[1]!,
     });
   };
 
-  const fields = [
-    { id: "name", label: "계획 이름 (예: 26-2)", value: name, set: setName, type: "text" },
-    { id: "start", label: "시작 월", value: start, set: setStart, type: "month" },
-    { id: "count", label: "기간 (개월)", value: count, set: setCount, type: "number" },
-    { id: "wage", label: "시급 (원)", value: wage, set: setWage, type: "number" },
-    { id: "total", label: "전체 가능 시간", value: total, set: setTotal, type: "number" },
-    { id: "cap", label: "학기 중 월 상한 (시간)", value: cap, set: setCap, type: "number" },
-  ];
+  const edit =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      setError(null);
+      set(value);
+    };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[94vw] max-w-md">
+      <DialogContent className="max-h-[90dvh] w-[94vw] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{plan ? "계획 설정" : "새 계획"}</DialogTitle>
           <DialogDescription>
-            기간을 줄이면 빠진 달의 입력 시간은 지워집니다. 학기 중·방학 구분과 요일별 기본 시간은
-            달마다 바꿀 수 있습니다.
+            기간을 줄이면 기간 밖 날짜의 입력 시간은 지워집니다. 학기 중·방학 구분과 요일별 기본
+            시간은 달마다 바꿀 수 있습니다.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -604,21 +689,69 @@ function PlanDialog({
             submit();
           }}
         >
-          {fields.map((f) => (
-            <div key={f.id} className={cn("space-y-1.5", f.id === "name" && "col-span-2")}>
-              <Label htmlFor={`${uid}-${f.id}`}>{f.label}</Label>
+          <div className="col-span-2 space-y-1.5">
+            <Label htmlFor={`${uid}-name`}>계획 이름 (예: 26-2)</Label>
+            <Input
+              id={`${uid}-name`}
+              value={name}
+              onChange={(e) => edit(setName)(e.target.value)}
+            />
+          </div>
+          <WeekPicker
+            id={`${uid}-start`}
+            label="시작 주"
+            month={startMonth}
+            week={startWeek}
+            onMonth={edit((m: string) => {
+              setStartMonth(m);
+              setStartWeek(0);
+            })}
+            onWeek={edit(setStartWeek)}
+          />
+          <WeekPicker
+            id={`${uid}-end`}
+            label="마지막 주"
+            month={endMonth}
+            week={endWeek}
+            onMonth={edit((m: string) => {
+              setEndMonth(m);
+              setEndWeek(/^\d{4}-\d{2}$/.test(m) ? monthWeeks(m).length - 1 : 0);
+            })}
+            onWeek={edit(setEndWeek)}
+          />
+          {yearWages.map(([year, wage]) => (
+            <div key={year} className="space-y-1.5">
+              <Label htmlFor={`${uid}-wage-${year}`}>{year}년 시급 (원)</Label>
               <Input
-                id={`${uid}-${f.id}`}
-                type={f.type}
-                value={f.value}
-                step={f.id === "total" || f.id === "cap" ? 0.5 : 1}
-                onChange={(e) => {
-                  setError(null);
-                  f.set(e.target.value);
-                }}
+                id={`${uid}-wage-${year}`}
+                type="number"
+                inputMode="numeric"
+                step={1}
+                value={wage}
+                onChange={(e) => edit(setWages)({ ...wages, [year]: e.target.value })}
               />
             </div>
           ))}
+          <div className="space-y-1.5">
+            <Label htmlFor={`${uid}-total`}>전체 가능 시간</Label>
+            <Input
+              id={`${uid}-total`}
+              type="number"
+              step={0.5}
+              value={total}
+              onChange={(e) => edit(setTotal)(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${uid}-cap`}>학기 중 월 상한 (시간)</Label>
+            <Input
+              id={`${uid}-cap`}
+              type="number"
+              step={0.5}
+              value={cap}
+              onChange={(e) => edit(setCap)(e.target.value)}
+            />
+          </div>
         </form>
         {error && (
           <p role="alert" className="text-sm text-destructive">

@@ -1,6 +1,7 @@
 package kr.myworkspace.work;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Set;
@@ -30,8 +31,13 @@ public class WorkPlanService {
       ApiException.require(ids.add(plan.id()), "계획 식별자가 중복됩니다.");
       ApiException.require(
           plan.name().codePoints().noneMatch(Character::isISOControl), "계획 이름을 줄바꿈 없이 입력하세요.");
+      ApiException.require(!plan.start().isAfter(plan.end()), "마지막 주는 시작 주보다 늦어야 합니다.");
+      Set<String> years = new HashSet<>();
+      for (int y = plan.start().getYear(); y <= plan.end().getYear(); y++) years.add(String.valueOf(y));
       ApiException.require(
-          plan.hourlyWage() > 0 && plan.hourlyWage() <= 1_000_000, "시급을 확인하세요.");
+          plan.hourlyWages().keySet().equals(years)
+              && plan.hourlyWages().values().stream().allMatch(w -> w > 0 && w <= 1_000_000),
+          "계획 기간의 연도별 시급을 확인하세요.");
       ApiException.require(
           plan.totalHours() > 0 && plan.totalHours() <= 10_000 && halfHour(plan.totalHours()),
           "전체 가능 시간을 확인하세요.");
@@ -39,6 +45,10 @@ public class WorkPlanService {
           plan.semesterCap() > 0 && plan.semesterCap() <= 744 && halfHour(plan.semesterCap()),
           "학기 중 월 상한을 확인하세요.");
       var first = plan.months().getFirst().month();
+      ApiException.require(
+          YearMonth.from(plan.start()).equals(first)
+              && YearMonth.from(plan.end()).equals(plan.months().getLast().month()),
+          "계획 월이 기간과 맞지 않습니다.");
       for (int i = 0; i < plan.months().size(); i++) {
         var month = plan.months().get(i);
         ApiException.require(month.month().equals(first.plusMonths(i)), "계획 월은 연속해야 합니다.");
@@ -48,8 +58,8 @@ public class WorkPlanService {
         ApiException.require(
             month.weekTags().stream().allMatch(t -> t == null || TAGS.contains(t)), "주 분류를 확인하세요.");
       }
-      var start = first.atDay(1);
-      var end = plan.months().getLast().month().atEndOfMonth();
+      var start = plan.start();
+      var end = plan.end();
       plan.hours()
           .forEach(
               (key, value) -> {
