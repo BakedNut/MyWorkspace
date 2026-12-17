@@ -43,6 +43,10 @@ kr.myworkspace
 │   ├── WolService.java
 │   ├── MagicPacketSender.java
 │   └── WolDevice.java
+├── work/                             # 국가근로장학 학기별 근로 계획
+│   ├── WorkPlanController.java
+│   ├── WorkPlanService.java          # 기간·날짜·30분 단위 검증과 문서 저장
+│   └── WorkPlans.java
 ├── settings/                         # 사이트 공통 설정
 │   ├── SiteSettingsController.java
 │   └── SiteName.java

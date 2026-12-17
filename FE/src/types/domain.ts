@@ -214,3 +214,25 @@ export interface ShortcutBoard {
   revision: number;
   groups: ShortcutGroup[];
 }
+
+// ---------- /api/work-plans ----------
+export type WorkMonthType = "semester" | "vacation";
+export type WorkWeekTag = "mon-thu" | "mon-fri" | "semester" | "special" | "off-term";
+export interface WorkMonth {
+  month: string; // YYYY-MM
+  type: WorkMonthType;
+  defaults: number[]; // 월~일 7개
+  weekTags: (WorkWeekTag | null)[]; // 1~6째 주
+}
+export interface WorkPlan {
+  id: string;
+  name: string;
+  hourlyWage: number;
+  totalHours: number;
+  semesterCap: number;
+  months: WorkMonth[];
+  hours: Record<DateKey, number>;
+}
+export interface WorkPlans {
+  plans: WorkPlan[];
+}

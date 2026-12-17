@@ -1,0 +1,644 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { Plus, Settings2 } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { api } from "@/api";
+import { selectClass } from "@/components/EventDialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { parseKey, WEEKDAYS } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import {
+  addMonth,
+  fillMonth,
+  isDayHours,
+  monthWeeks,
+  newPlan,
+  planSummary,
+  resizePlan,
+  WEEK_TAGS,
+} from "@/lib/work-plan";
+import type { DateKey, WorkMonth, WorkPlan, WorkPlans, WorkWeekTag } from "@/types/domain";
+
+export const Route = createFileRoute("/work")({
+  head: ({ match }) => ({
+    meta: [
+      { title: `근로장학 · ${match.context.siteName}` },
+      { name: "description", content: "국가근로장학 근로 시간과 급여를 학기별로 계획합니다." },
+      { property: "og:title", content: `근로장학 · ${match.context.siteName}` },
+      {
+        property: "og:description",
+        content: "국가근로장학 근로 시간과 급여를 학기별로 계획합니다.",
+      },
+    ],
+  }),
+  component: WorkPage,
+});
+
+const DAYS = [1, 2, 3, 4, 5, 6, 0].map((d) => WEEKDAYS[d]!);
+const hours = (n: number) => `${n.toLocaleString("ko-KR")}h`;
+const won = (n: number) => `₩${n.toLocaleString("ko-KR")}`;
+const monthLabel = (month: string) => `${Number(month.slice(5))}월`;
+const dayColor = (i: number) => (i === 6 ? "text-cal-holiday" : i === 5 ? "text-primary" : "");
+
+type SaveState = "saved" | "dirty" | "saving" | "error";
+
+function WorkPage() {
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["work-plans"],
+    queryFn: () => api.work.get(),
+  });
+  const [draft, setDraft] = useState<WorkPlans | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [state, setState] = useState<SaveState>("saved");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
+  const version = useRef(0);
+
+  useEffect(() => {
+    if (data && !draft) setDraft(data);
+  }, [data, draft]);
+
+  const plans = draft?.plans ?? [];
+  const plan = plans.find((p) => p.id === selectedId) ?? plans[0];
+
+  const change = (next: WorkPlans) => {
+    version.current += 1;
+    setDraft(next);
+    setSaveError(null);
+    // 저장 중이면 끝난 뒤 다시 저장해 요청 순서가 뒤바뀌지 않게 한다.
+    setState((s) => (s === "saving" ? s : "dirty"));
+  };
+  const updatePlan = (next: WorkPlan) =>
+    change({ plans: plans.map((p) => (p.id === next.id ? next : p)) });
+
+  useEffect(() => {
+    if (state !== "dirty" || !draft) return;
+    const timer = setTimeout(async () => {
+      const saving = version.current;
+      setState("saving");
+      try {
+        await api.work.save(draft);
+        qc.setQueryData(["work-plans"], draft);
+        setState(saving === version.current ? "saved" : "dirty");
+      } catch (e) {
+        setSaveError(e instanceof Error ? e.message : "저장하지 못했습니다.");
+        setState("error");
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [state, draft, qc]);
+
+  const from = plan?.months[0] ? `${plan.months[0].month}-01` : undefined;
+  const to = plan?.months.at(-1) ? `${addMonth(plan.months.at(-1)!.month, 1)}-01` : undefined;
+  const { data: calendars, isPending: calendarsPending } = useQuery({
+    queryKey: ["schedule", "calendars"],
+    queryFn: () => api.calendar.listCalendars(),
+  });
+  const { data: events, isPending: eventsPending } = useQuery({
+    queryKey: ["work-plans", "holidays", from, to],
+    queryFn: () => api.calendar.listEvents({ from: from!, to: to! }),
+    enabled: !!from && !!to,
+  });
+  // 공휴일을 불러오는 중에는 undefined로 두어 기본 시간 채우기를 막는다. 실패하면 빈 목록으로 채운다.
+  const holidaysLoading = calendarsPending || eventsPending;
+  const holidays = useMemo(() => {
+    if (holidaysLoading) return undefined;
+    const ids = new Set(calendars?.filter((c) => c.source === "holiday").map((c) => c.id));
+    return new Map(
+      (events ?? []).filter((e) => ids.has(e.calendarId)).map((e) => [e.date, e.title]),
+    );
+  }, [calendars, events, holidaysLoading]);
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 py-8 md:px-10 md:py-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold">근로장학</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          {plans.length > 0 && (
+            <select
+              aria-label="계획 선택"
+              className={cn(selectClass, "h-9 w-auto")}
+              value={plan?.id}
+              onChange={(e) => setSelectedId(e.target.value)}
+            >
+              {plans.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} 학기
+                </option>
+              ))}
+            </select>
+          )}
+          <Button variant="outline" disabled={!plan} onClick={() => setDialog("edit")}>
+            <Settings2 aria-hidden /> 계획 설정
+          </Button>
+          <Button disabled={!draft} onClick={() => setDialog("new")}>
+            <Plus aria-hidden /> 새 계획
+          </Button>
+        </div>
+      </div>
+      <p className="mt-2 min-h-5 text-sm text-muted-foreground" aria-live="polite">
+        {state === "saving" ? "저장 중…" : state === "dirty" ? "변경 사항 저장 대기" : ""}
+      </p>
+      {saveError && (
+        <p role="alert" className="mt-1 text-sm text-destructive">
+          {saveError} 입력한 내용은 유지됩니다.{" "}
+          <button type="button" className="underline" onClick={() => setState("dirty")}>
+            다시 저장
+          </button>
+        </p>
+      )}
+
+      {isLoading && (
+        <p className="mt-8 text-muted-foreground" role="status">
+          불러오는 중…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-6 text-destructive">
+          근로 계획을 불러오지 못했습니다.
+        </p>
+      )}
+      {draft && !plan && (
+        <p className="mt-8 text-muted-foreground">새 계획을 만들어 근로 시간을 계획하세요.</p>
+      )}
+      {plan && <PlanView plan={plan} holidays={holidays} onChange={updatePlan} />}
+
+      {dialog && draft && (
+        <PlanDialog
+          plan={dialog === "edit" ? plan : undefined}
+          onClose={() => setDialog(null)}
+          onSave={(next) => {
+            const exists = plans.some((p) => p.id === next.id);
+            change({
+              plans: exists ? plans.map((p) => (p.id === next.id ? next : p)) : [...plans, next],
+            });
+            setSelectedId(next.id);
+            setDialog(null);
+          }}
+          onDelete={(id) => {
+            change({ plans: plans.filter((p) => p.id !== id) });
+            setSelectedId(null);
+            setDialog(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function PlanView({
+  plan,
+  holidays,
+  onChange,
+}: {
+  plan: WorkPlan;
+  holidays: Map<DateKey, string> | undefined;
+  onChange(plan: WorkPlan): void;
+}) {
+  const summary = planSummary(plan);
+  const setMonth = (next: WorkMonth) =>
+    onChange({ ...plan, months: plan.months.map((m) => (m.month === next.month ? next : m)) });
+  const cards = [
+    ["전체 가능 시간", hours(plan.totalHours)],
+    ["예상 누적 시간", hours(summary.used)],
+    ["남은 시간", hours(summary.remaining)],
+    ["급여 총액", won(summary.pay)],
+  ];
+  return (
+    <>
+      <dl className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        {cards.map(([label, value]) => (
+          <div key={label} className="rounded-xl border bg-card p-4 shadow-sm">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd
+              className={cn(
+                "mt-1 text-xl font-bold tabular-nums md:text-2xl",
+                label === "남은 시간" && summary.remaining < 0 && "text-destructive",
+              )}
+            >
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <section aria-labelledby="work-summary" className="mt-8">
+        <h2 id="work-summary" className="text-xl font-semibold">
+          {plan.name} 학기 기획표
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          시급 {won(plan.hourlyWage)} · 학기 중 월 상한 {hours(plan.semesterCap)}
+        </p>
+        <div className="mt-3 overflow-x-auto rounded-xl border">
+          <table className="w-full min-w-[46rem] border-collapse text-sm tabular-nums">
+            <thead className="bg-secondary text-secondary-foreground">
+              <tr>
+                <th className="px-3 py-2 text-left">월</th>
+                {[1, 2, 3, 4, 5, 6].map((w) => (
+                  <th key={w} className="px-2 py-2">
+                    {w}째 주
+                  </th>
+                ))}
+                <th className="px-3 py-2">월 계</th>
+                <th className="px-3 py-2 text-right">월 급여</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.months.map((m, i) => {
+                const s = summary.months[i]!;
+                return (
+                  <tr key={m.month} className="border-t">
+                    <th scope="row" className="px-3 py-2 text-left font-medium">
+                      {monthLabel(m.month)}
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        {m.type === "semester" ? "학기 중" : "방학"}
+                      </span>
+                    </th>
+                    {[0, 1, 2, 3, 4, 5].map((w) => (
+                      <WeekCell
+                        key={w}
+                        label={`${monthLabel(m.month)} ${w + 1}째 주`}
+                        hours={s.weeks[w]}
+                        tag={m.weekTags[w] ?? null}
+                        onTag={(tag) =>
+                          setMonth({
+                            ...m,
+                            weekTags: m.weekTags.map((t, j) => (j === w ? tag : t)),
+                          })
+                        }
+                      />
+                    ))}
+                    <td className="px-3 py-2 text-center font-semibold">
+                      {hours(s.counted)}
+                      {s.capped && (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          입력 {hours(s.total)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right">{won(s.pay)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="주 분류 범례">
+          {Object.entries(WEEK_TAGS).map(([key, t]) => (
+            <li key={key} className="flex items-center gap-1.5">
+              <span aria-hidden className={cn("size-3.5 rounded-sm border", t.className)} />
+              {t.label}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-label="월별 근로 달력" className="mt-10 grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {plan.months.map((m) => (
+          <MonthCard
+            key={m.month}
+            plan={plan}
+            month={m}
+            holidays={holidays}
+            onMonth={setMonth}
+            onPlan={onChange}
+          />
+        ))}
+      </section>
+    </>
+  );
+}
+
+function WeekCell({
+  label,
+  hours: value,
+  tag,
+  onTag,
+}: {
+  label: string;
+  hours: number | undefined;
+  tag: WorkWeekTag | null;
+  onTag(tag: WorkWeekTag | null): void;
+}) {
+  if (value === undefined) return <td className="bg-muted/40" />;
+  return (
+    <td className={cn("border-l px-1 py-1 text-center", tag && WEEK_TAGS[tag].className)}>
+      <div className="font-medium">{hours(value)}</div>
+      <select
+        aria-label={`${label} 분류`}
+        className="mt-0.5 w-full max-w-24 rounded border border-input bg-background/70 text-xs"
+        value={tag ?? ""}
+        onChange={(e) => onTag((e.target.value || null) as WorkWeekTag | null)}
+      >
+        <option value="">분류 없음</option>
+        {Object.entries(WEEK_TAGS).map(([key, t]) => (
+          <option key={key} value={key}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+    </td>
+  );
+}
+
+function MonthCard({
+  plan,
+  month,
+  holidays,
+  onMonth,
+  onPlan,
+}: {
+  plan: WorkPlan;
+  month: WorkMonth;
+  holidays: Map<DateKey, string> | undefined;
+  onMonth(month: WorkMonth): void;
+  onPlan(plan: WorkPlan): void;
+}) {
+  const [confirmFill, setConfirmFill] = useState(false);
+  const weeks = monthWeeks(month.month);
+  const s = planSummary({ ...plan, months: [month] }).months[0]!;
+  const [y, m] = month.month.split("-");
+  const title = `${y}년 ${Number(m)}월`;
+  const setHours = (key: DateKey, value: number | null) => {
+    const next = { ...plan.hours };
+    if (value === null) delete next[key];
+    else next[key] = value;
+    onPlan({ ...plan, hours: next });
+  };
+  return (
+    <article className="rounded-2xl border bg-card p-4 shadow-sm md:p-5" aria-label={title}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold">{title}</h3>
+        <select
+          aria-label={`${title} 구분`}
+          className={cn(selectClass, "h-8 w-auto")}
+          value={month.type}
+          onChange={(e) => onMonth({ ...month, type: e.target.value as WorkMonth["type"] })}
+        >
+          <option value="semester">학기 중 (월 {plan.semesterCap}h 상한)</option>
+          <option value="vacation">방학 (상한 없음)</option>
+        </select>
+      </div>
+      <table className="mt-3 w-full table-fixed border-collapse text-center text-sm tabular-nums">
+        <thead>
+          <tr className="text-muted-foreground">
+            {DAYS.map((d, i) => (
+              <th key={d} className={cn("pb-1 font-medium", dayColor(i))}>
+                {d}
+              </th>
+            ))}
+            <th className="w-12 pb-1 font-medium">계</th>
+          </tr>
+        </thead>
+        <tbody>
+          {weeks.map((row, w) => (
+            <tr key={w}>
+              {row.map((key, i) =>
+                key ? (
+                  <DayCell
+                    key={key}
+                    date={key}
+                    value={plan.hours[key]}
+                    holiday={holidays?.get(key)}
+                    className={dayColor(i)}
+                    onChange={(v) => setHours(key, v)}
+                  />
+                ) : (
+                  <td key={i} />
+                ),
+              )}
+              <td className="bg-warning/20 font-semibold">{s.weeks[w]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-right text-sm">
+        총계 <strong>{hours(s.total)}</strong>
+        {s.capped && <span className="text-muted-foreground"> (인정 {hours(s.counted)})</span>}
+      </p>
+      <fieldset className="mt-3 border-t pt-3">
+        <legend className="sr-only">{title} 요일별 기본 시간</legend>
+        <div className="grid grid-cols-7 gap-1">
+          {DAYS.map((d, i) => (
+            <label key={d} className="text-center text-xs text-muted-foreground">
+              <span className={dayColor(i)}>{d}</span>
+              <HoursInput
+                ariaLabel={`${title} ${d}요일 기본 시간`}
+                value={month.defaults[i]}
+                onChange={(v) =>
+                  onMonth({
+                    ...month,
+                    defaults: month.defaults.map((x, j) => (j === i ? (v ?? 0) : x)),
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          {confirmFill && (
+            <span className="text-xs text-muted-foreground">이 달의 입력을 덮어씁니다.</span>
+          )}
+          <Button
+            size="sm"
+            variant={confirmFill ? "default" : "outline"}
+            disabled={!holidays}
+            onClick={() => {
+              if (!holidays) return;
+              if (!confirmFill) return setConfirmFill(true);
+              onPlan(fillMonth(plan, month, new Set(holidays.keys())));
+              setConfirmFill(false);
+            }}
+            onBlur={() => setConfirmFill(false)}
+          >
+            {confirmFill ? "덮어쓰기" : "기본 시간 채우기"}
+          </Button>
+        </div>
+      </fieldset>
+    </article>
+  );
+}
+
+function DayCell({
+  date,
+  value,
+  holiday,
+  className,
+  onChange,
+}: {
+  date: DateKey;
+  value: number | undefined;
+  holiday: string | undefined;
+  className: string;
+  onChange(value: number | null): void;
+}) {
+  const { m, d } = parseKey(date);
+  return (
+    <td className={cn("p-0.5 align-top", holiday && "bg-cal-holiday-soft")} title={holiday}>
+      <div className={cn("text-xs", holiday ? "font-semibold text-cal-holiday" : className)}>
+        {d}
+      </div>
+      <HoursInput ariaLabel={`${m}월 ${d}일 근로 시간`} value={value} onChange={onChange} />
+    </td>
+  );
+}
+
+/** 0.5시간 단위 숫자 입력. 올바르지 않은 값은 표시만 하고 반영하지 않는다. */
+function HoursInput({
+  ariaLabel,
+  value,
+  onChange,
+}: {
+  ariaLabel: string;
+  value: number | undefined;
+  onChange(value: number | null): void;
+}) {
+  const [text, setText] = useState(value === undefined ? "" : String(value));
+  useEffect(() => {
+    setText((t) =>
+      t !== "" && Number(t) === value ? t : value === undefined ? "" : String(value),
+    );
+  }, [value]);
+  const invalid = text !== "" && !isDayHours(Number(text));
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={0}
+      max={24}
+      step={0.5}
+      aria-label={ariaLabel}
+      aria-invalid={invalid || undefined}
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        if (next === "") onChange(null);
+        else if (isDayHours(Number(next))) onChange(Number(next));
+      }}
+      className={cn(
+        "h-8 w-full min-w-0 rounded border border-input bg-background px-0.5 text-center text-sm [appearance:textfield] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-inner-spin-button]:appearance-none",
+        invalid && "border-destructive text-destructive",
+      )}
+    />
+  );
+}
+
+function PlanDialog({
+  plan,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  plan: WorkPlan | undefined;
+  onClose(): void;
+  onSave(plan: WorkPlan): void;
+  onDelete(id: string): void;
+}) {
+  const uid = useId();
+  const [name, setName] = useState(plan?.name ?? "");
+  const [start, setStart] = useState(plan?.months[0]?.month ?? "");
+  const [count, setCount] = useState(String(plan?.months.length ?? 6));
+  const [wage, setWage] = useState(String(plan?.hourlyWage ?? 10320));
+  const [total, setTotal] = useState(String(plan?.totalHours ?? 640));
+  const [cap, setCap] = useState(String(plan?.semesterCap ?? 80));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = () => {
+    const months = Number(count);
+    const numbers = [Number(wage), Number(total), Number(cap)];
+    if (!name.trim() || name.trim().length > 20)
+      return setError("계획 이름을 1~20자로 입력하세요.");
+    if (!/^\d{4}-\d{2}$/.test(start)) return setError("시작 월을 선택하세요.");
+    if (!Number.isInteger(months) || months < 1 || months > 12)
+      return setError("기간은 1~12개월로 정하세요.");
+    if (!Number.isInteger(numbers[0]) || numbers.some((n) => !(n > 0) || !Number.isInteger(n * 2)))
+      return setError("시급·전체 가능 시간·월 상한을 확인하세요.");
+    const base = plan ?? newPlan(crypto.randomUUID(), name, start, months);
+    onSave({
+      ...resizePlan(base, start, months),
+      name: name.trim(),
+      hourlyWage: numbers[0]!,
+      totalHours: numbers[1]!,
+      semesterCap: numbers[2]!,
+    });
+  };
+
+  const fields = [
+    { id: "name", label: "계획 이름 (예: 26-2)", value: name, set: setName, type: "text" },
+    { id: "start", label: "시작 월", value: start, set: setStart, type: "month" },
+    { id: "count", label: "기간 (개월)", value: count, set: setCount, type: "number" },
+    { id: "wage", label: "시급 (원)", value: wage, set: setWage, type: "number" },
+    { id: "total", label: "전체 가능 시간", value: total, set: setTotal, type: "number" },
+    { id: "cap", label: "학기 중 월 상한 (시간)", value: cap, set: setCap, type: "number" },
+  ];
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="w-[94vw] max-w-md">
+        <DialogHeader>
+          <DialogTitle>{plan ? "계획 설정" : "새 계획"}</DialogTitle>
+          <DialogDescription>
+            기간을 줄이면 빠진 달의 입력 시간은 지워집니다. 학기 중·방학 구분과 요일별 기본 시간은
+            달마다 바꿀 수 있습니다.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          id={`${uid}-form`}
+          className="grid grid-cols-2 gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {fields.map((f) => (
+            <div key={f.id} className={cn("space-y-1.5", f.id === "name" && "col-span-2")}>
+              <Label htmlFor={`${uid}-${f.id}`}>{f.label}</Label>
+              <Input
+                id={`${uid}-${f.id}`}
+                type={f.type}
+                value={f.value}
+                step={f.id === "total" || f.id === "cap" ? 0.5 : 1}
+                onChange={(e) => {
+                  setError(null);
+                  f.set(e.target.value);
+                }}
+              />
+            </div>
+          ))}
+        </form>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter className="gap-2 sm:justify-between">
+          {plan ? (
+            <Button
+              variant={confirmDelete ? "destructive" : "outline"}
+              onClick={() => (confirmDelete ? onDelete(plan.id) : setConfirmDelete(true))}
+            >
+              {confirmDelete ? "정말 삭제" : "삭제"}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="submit" form={`${uid}-form`}>
+            {plan ? "적용" : "만들기"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

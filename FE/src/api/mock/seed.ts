@@ -4,6 +4,7 @@ import type {
   ServerStatus,
   Timetable,
   WolDevice,
+  WorkPlan,
 } from "@/types/domain";
 import { addDays, todayKey, weekday } from "@/lib/time";
 
@@ -101,6 +102,86 @@ export const seedTimetable = (): Timetable => {
         cancelledDates: [],
       },
     ],
+  };
+};
+
+// 26-2 학기 국가근로장학 사업 기획표 엑셀의 실제 값 (월별 1일부터의 근로 시간).
+const SEED_WORK_HOURS: Record<string, number[]> = {
+  "2026-09": [
+    1.5, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 3,
+    0, 0, 0, 0, 3.5, 1.5, 6.5,
+  ],
+  "2026-10": [
+    3.5, 7, 0, 0, 0, 1.5, 6.5, 3.5, 0, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0,
+    0, 3.5, 1.5, 6.5, 3.5, 7, 0,
+  ],
+  "2026-11": [
+    0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 6.5, 3.5, 0, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5,
+    1.5, 6.5, 3.5, 7, 0, 0, 3.5,
+  ],
+  "2026-12": [
+    0, 6.5, 3.5, 7, 0, 0, 3.5, 1.5, 6.5, 3.5, 7, 0, 0, 3.5, 4.5, 6.5, 3.5, 7, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 7, 7, 7, 0,
+  ],
+  "2027-01": [
+    0, 0, 0, 7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 0, 0, 0,
+  ],
+  "2027-02": [7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 0, 0, 0, 7, 7, 7, 7, 7, 0, 0],
+};
+
+export const seedWorkPlan = (): WorkPlan => {
+  const semester = [3.5, 1.5, 6.5, 3.5, 7, 0, 0];
+  const vacation = [7, 7, 7, 7, 0, 0, 0];
+  const tags = (...t: WorkPlan["months"][number]["weekTags"]) => t;
+  return {
+    id: "26-2",
+    name: "26-2",
+    hourlyWage: 10320,
+    totalHours: 640,
+    semesterCap: 80,
+    months: [
+      {
+        month: "2026-09",
+        type: "semester",
+        defaults: semester,
+        weekTags: Array(6).fill("semester"),
+      },
+      {
+        month: "2026-10",
+        type: "semester",
+        defaults: semester,
+        weekTags: Array(6).fill("semester"),
+      },
+      {
+        month: "2026-11",
+        type: "semester",
+        defaults: semester,
+        weekTags: Array(6).fill("semester"),
+      },
+      {
+        month: "2026-12",
+        type: "vacation",
+        defaults: vacation,
+        weekTags: tags("semester", "semester", "mon-fri", "mon-thu", "mon-thu", null),
+      },
+      {
+        month: "2027-01",
+        type: "vacation",
+        defaults: vacation,
+        weekTags: tags(null, "mon-thu", "mon-thu", "mon-thu", "mon-thu", null),
+      },
+      {
+        month: "2027-02",
+        type: "vacation",
+        defaults: vacation,
+        weekTags: tags("mon-thu", "mon-thu", "mon-thu", "mon-fri", "off-term", null),
+      },
+    ],
+    hours: Object.fromEntries(
+      Object.entries(SEED_WORK_HOURS).flatMap(([month, days]) =>
+        days.map((h, i) => [`${month}-${String(i + 1).padStart(2, "0")}`, h]),
+      ),
+    ),
   };
 };
 

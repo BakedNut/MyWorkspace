@@ -1,6 +1,17 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { CalendarDays, Link2, Home, LogOut, Menu, Power, Server, Settings, X } from "lucide-react";
+import {
+  Briefcase,
+  CalendarDays,
+  Link2,
+  Home,
+  LogOut,
+  Menu,
+  Power,
+  Server,
+  Settings,
+  X,
+} from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -13,6 +24,7 @@ const NAV = [
   { to: "/shortcuts", label: "바로가기", icon: Link2 },
   { to: "/server", label: "서버 대시보드", icon: Server },
   { to: "/wol", label: "WOL", icon: Power },
+  { to: "/work", label: "근로장학", icon: Briefcase },
 ] as const;
 const SettingsDialog = lazy(() =>
   import("./SettingsDialog").then((module) => ({ default: module.SettingsDialog })),

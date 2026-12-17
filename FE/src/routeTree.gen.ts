@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ServerRouteImport } from './routes/server'
 import { Route as ShortcutsRouteImport } from './routes/shortcuts'
 import { Route as WolRouteImport } from './routes/wol'
+import { Route as WorkRouteImport } from './routes/work'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const WolRoute = WolRouteImport.update({
   path: '/wol',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkRoute = WorkRouteImport.update({
+  id: '/work',
+  path: '/work',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
   '/wol': typeof WolRoute
+  '/work': typeof WorkRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
   '/wol': typeof WolRoute
+  '/work': typeof WorkRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,12 +79,14 @@ export interface FileRoutesById {
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
   '/wol': typeof WolRoute
+  '/work': typeof WorkRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol'
+  fullPaths:
+    '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol' | '/work'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol'
+  to: '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol' | '/work'
   id:
     | '__root__'
     | '/'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
     | '/server'
     | '/shortcuts'
     | '/wol'
+    | '/work'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -94,6 +105,7 @@ export interface RootRouteChildren {
   ServerRoute: typeof ServerRoute
   ShortcutsRoute: typeof ShortcutsRoute
   WolRoute: typeof WolRoute
+  WorkRoute: typeof WorkRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -140,6 +152,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/work': {
+      id: '/work'
+      path: '/work'
+      fullPath: '/work'
+      preLoaderRoute: typeof WorkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -150,6 +169,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServerRoute: ServerRoute,
   ShortcutsRoute: ShortcutsRoute,
   WolRoute: WolRoute,
+  WorkRoute: WorkRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

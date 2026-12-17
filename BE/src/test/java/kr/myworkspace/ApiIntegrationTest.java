@@ -425,6 +425,55 @@ class ApiIntegrationTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void workPlansPersistAndRejectInvalidHoursWithoutChangingSavedPlans() throws Exception {
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"plans\":[]}"));
+    String month =
+        "{\"month\":\"%s\",\"type\":\"%s\",\"defaults\":[3.5,1.5,6.5,3.5,7,0,0],"
+            + "\"weekTags\":[\"semester\",null,null,null,null,null]}";
+    String plan =
+        "{\"id\":\"%s\",\"name\":\"26-2\",\"hourlyWage\":10320,\"totalHours\":640,\"semesterCap\":80,"
+            + "\"months\":["
+            + month.formatted("2026-09", "semester")
+            + ","
+            + month.formatted("2026-10", "vacation")
+            + "],\"hours\":{%s}}";
+    String valid = "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":1.5,\"2026-10-31\":7") + "]}";
+    mvc.perform(
+            put("/api/work-plans")
+                .header(SecurityConfig.CLIENT_HEADER, LAN)
+                .with(csrf())
+                .contentType("application/json")
+                .content(valid))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plans[0].months[1].month").value("2026-10"));
+    String saved = docs.findRaw("work-plans").orElseThrow();
+    for (String invalid :
+        List.of(
+            "{\"plans\":[" + plan.formatted("a", "") + "," + plan.formatted("a", "") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-11-01\":1") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":1.2") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-09-01\":25") + "]}",
+            "{\"plans\":[" + plan.formatted("a", "\"2026-02-30\":1") + "]}",
+            valid.replace("2026-10\"", "2026-12\""),
+            valid.replace("\"vacation\"", "\"holiday\""),
+            valid.replace("\"semester\",null", "\"weekend\",null"))) {
+      mvc.perform(
+              put("/api/work-plans")
+                  .header(SecurityConfig.CLIENT_HEADER, LAN)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(invalid))
+          .andExpect(status().isBadRequest());
+    }
+    assertThat(docs.findRaw("work-plans").orElseThrow()).isEqualTo(saved);
+  }
+
+  @Test
   void retiredLegacyImportIsUnavailable() throws Exception {
     mvc.perform(
             post("/api/import/legacy")

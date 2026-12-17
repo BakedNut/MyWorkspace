@@ -10,10 +10,12 @@ import type {
   TodayItem,
   WolDevice,
   WolDeviceId,
+  WorkPlans,
 } from "@/types/domain";
 import { expandTimetable, isValidTimeRange } from "@/lib/schedule";
 import { validateTimetable } from "@/lib/timetable";
 import { cooldownRemaining, normalizeMac, normalizeWolList } from "@/lib/wol";
+import { validatePlans } from "@/lib/work-plan";
 import { delay, load, remove, save } from "./storage";
 import { sampleServerHistory } from "./server-history";
 import {
@@ -22,6 +24,7 @@ import {
   seedEvents,
   seedTimetable,
   seedWolDevices,
+  seedWorkPlan,
 } from "./seed";
 
 /* ------------------------------------------------------------------ */
@@ -285,6 +288,21 @@ export const mockApi: ApiClient = {
     },
   },
 
+  work: {
+    async get() {
+      await delay(100);
+      return structuredClone(load<WorkPlans>("work-plans", () => ({ plans: [seedWorkPlan()] })));
+    },
+    async save(input) {
+      await delay(200);
+      const issue = validatePlans(input);
+      if (issue) throw new ApiError(issue, "VALIDATION");
+      if (controls().simulateSaveFailure)
+        throw new ApiError("근로 계획을 저장하지 못했습니다. (실패 시뮬레이션)", "NETWORK");
+      save("work-plans", input);
+      return structuredClone(input);
+    },
+  },
   timetable: {
     async get() {
       await delay(100);

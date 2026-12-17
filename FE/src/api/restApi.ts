@@ -71,6 +71,10 @@ export const restApi: ApiClient = {
       return request("/shortcuts", "PUT", input);
     },
   },
+  work: {
+    get: () => request("/work-plans"),
+    save: (input) => request("/work-plans", "PUT", input),
+  },
   site: {
     get: () => request("/site"),
     save: (input) => request("/site", "PUT", input),
