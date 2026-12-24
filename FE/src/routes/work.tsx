@@ -1,9 +1,10 @@
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Plus, Settings2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { api } from "@/api";
 import { selectClass } from "@/components/EventDialog";
+import { SaveStatus } from "@/components/SaveStatus";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAutosave } from "@/lib/use-autosave";
 import { cn } from "@/lib/utils";
 import { addDays, parseKey, WEEKDAYS } from "@/lib/time";
 import {
@@ -63,124 +65,29 @@ const shortDate = (key: DateKey) => {
 };
 const dayColor = (i: number) => (i === 6 ? "text-cal-holiday" : i === 5 ? "text-primary" : "");
 
-type SaveState = "saved" | "dirty" | "saving" | "error";
-
-const warnBeforeUnload = (e: BeforeUnloadEvent) => {
-  e.preventDefault();
-  e.returnValue = ""; // 예전 Chromium·웹뷰는 이 값이 있어야 확인 창을 띄운다.
-};
-
-/**
- * 화면을 떠났다 돌아와도 이어지는 저장 상태. QueryClient(앱 세션)마다 하나다.
- * queue: 모든 PUT을 한 줄로 보내 늦게 보낸 저장이 먼저 도착하지 않게 한다.
- * left: 떠날 때 저장하지 못한 초안. 돌아오면 이것으로 시작해 다시 저장한다.
- */
-const sessions = new WeakMap<QueryClient, { queue: Promise<unknown>; left: WorkPlans | null }>();
-function saveSession(qc: QueryClient) {
-  let session = sessions.get(qc);
-  if (!session) sessions.set(qc, (session = { queue: Promise.resolve(), left: null }));
-  return session;
-}
-function queueSave(qc: QueryClient, input: WorkPlans) {
-  const session = saveSession(qc);
-  const request = session.queue.then(() => api.work.save(input));
-  session.queue = request.catch(() => undefined);
-  return request;
-}
+const savePlans = (input: WorkPlans) => api.work.save(input);
 
 function WorkPage() {
-  const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ["work-plans"],
     queryFn: () => api.work.get(),
   });
-  const [draft, setDraft] = useState<WorkPlans | null>(null);
+  const loaded = useMemo(() => data && { plans: data.plans.map(normalizePlan) }, [data]);
+  const {
+    draft,
+    change,
+    state,
+    error: saveError,
+    retry,
+  } = useAutosave<WorkPlans>("work-plans", loaded, savePlans);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [state, setState] = useState<SaveState>("saved");
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
-  const version = useRef(0);
-  // 아직 서버에 저장하지 못한 최신 초안. 페이지를 떠날 때 마저 저장한다.
-  const unsaved = useRef<WorkPlans | null>(null);
-
-  useEffect(() => {
-    if (draft) return;
-    const session = saveSession(qc);
-    const left = session.left;
-    if (left) {
-      // 떠날 때 보낸 저장이 끝나지 않았거나 실패했으면 그 초안으로 시작해 다시 저장한다.
-      session.left = null;
-      window.removeEventListener("beforeunload", warnBeforeUnload);
-      version.current += 1;
-      unsaved.current = left;
-      setDraft(left);
-      setState("dirty");
-    } else if (data) setDraft({ plans: data.plans.map(normalizePlan) });
-  }, [data, draft, qc]);
 
   const plans = draft?.plans ?? [];
   const plan = plans.find((p) => p.id === selectedId) ?? plans[0];
 
-  const change = (next: WorkPlans) => {
-    version.current += 1;
-    unsaved.current = next;
-    setDraft(next);
-    setSaveError(null);
-    // 저장 중이면 끝난 뒤 다시 저장해 요청 순서가 뒤바뀌지 않게 한다.
-    setState((s) => (s === "saving" ? s : "dirty"));
-  };
   const updatePlan = (next: WorkPlan) =>
     change({ plans: plans.map((p) => (p.id === next.id ? next : p)) });
-
-  useEffect(() => {
-    if (state !== "dirty" || !draft) return;
-    const timer = setTimeout(async () => {
-      const saving = version.current;
-      setState("saving");
-      try {
-        await queueSave(qc, draft);
-        // 그사이 고친 초안이 있으면 캐시를 옛 초안으로 덮지 않는다.
-        if (saving === version.current) {
-          unsaved.current = null;
-          qc.setQueryData(["work-plans"], draft);
-        }
-        setState(saving === version.current ? "saved" : "dirty");
-      } catch (e) {
-        setSaveError(e instanceof Error ? e.message : "저장하지 못했습니다.");
-        setState("error");
-      }
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [state, draft, qc]);
-
-  // 다른 메뉴로 이동하면 기다리던 자동 저장을 앞선 저장 뒤에 바로 보낸다. 캐시는 저장이 끝난 뒤에만
-  // 바꾸고, 끝나기 전에 돌아오거나 실패하면 session.left로 다시 저장한다.
-  useEffect(
-    () => () => {
-      const pending = unsaved.current;
-      if (!pending) return;
-      const session = saveSession(qc);
-      session.left = pending;
-      window.addEventListener("beforeunload", warnBeforeUnload);
-      queueSave(qc, pending)
-        .then(() => {
-          qc.setQueryData(["work-plans"], pending);
-          if (session.left !== pending) return;
-          session.left = null;
-          window.removeEventListener("beforeunload", warnBeforeUnload);
-        })
-        .catch(() => undefined);
-    },
-    [qc],
-  );
-  // 저장되지 않은 채로 탭을 닫거나 새로고침하면 브라우저 확인 창을 띄운다.
-  useEffect(() => {
-    if (state === "saved") return;
-    // 떠날 때 등록한 경고와 따로 지우도록 별도 함수로 등록한다.
-    const warn = (e: BeforeUnloadEvent) => warnBeforeUnload(e);
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [state]);
 
   const from = plan?.start;
   const to = plan ? addDays(plan.end, 1) : undefined;
@@ -246,17 +153,7 @@ function WorkPage() {
           </Button>
         </div>
       </div>
-      <p className="mt-2 min-h-5 text-sm text-muted-foreground" aria-live="polite">
-        {state === "saving" ? "저장 중…" : state === "dirty" ? "변경 사항 저장 대기" : ""}
-      </p>
-      {saveError && (
-        <p role="alert" className="mt-1 text-sm text-destructive">
-          {saveError} 입력한 내용은 유지됩니다.{" "}
-          <button type="button" className="underline" onClick={() => setState("dirty")}>
-            다시 저장
-          </button>
-        </p>
-      )}
+      <SaveStatus state={state} error={saveError} onRetry={retry} />
 
       {plan && holidaysFailed && (
         <p role="alert" className="mt-1 text-sm text-destructive">
