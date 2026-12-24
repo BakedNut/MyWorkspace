@@ -509,7 +509,7 @@ class ApiIntegrationTest {
             + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
             + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"currency\":\"USD\",\"amount\":9.99,\"done\":false}],"
             + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
-            + "\"done\":false}]}";
+            + "\"done\":false}],\"rowOrder\":[\"i\",\"wage\"]}";
     String november = month.formatted("2026-11");
     String december = month.formatted("2026-12");
     String valid =
@@ -543,6 +543,8 @@ class ApiIntegrationTest {
             valid.replace("\"id\":\"s\"", "\"id\":\"b\""),
             valid.replace("\"expense\"", "\"loan\""),
             valid.replace("\"previous\"", "\"next\""),
+            valid.replace("\"wage\"]", "\"" + "a".repeat(65) + "\"]"),
+            valid.replace("\"i\",\"wage\"", "\"i\",".repeat(105) + "\"wage\""),
             valid.replace("식비", "가".repeat(41)),
             valid.replace("\"bills\":[", "\"bills\":[null,"))) {
       mvc.perform(
@@ -554,14 +556,15 @@ class ApiIntegrationTest {
           .andExpect(status().isBadRequest());
     }
     assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
-    // 용돈·통화가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
+    // 용돈·통화·행 순서가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
     docs.saveRaw(
         "ledger",
         saved
             .replace("\"defaultAllowance\":500000,", "")
             .replace("\"allowance\":500000,\"allowanceReceived\":false,", "")
-            .replace("\"currency\":\"USD\",", ""));
-    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("allowance", "currency");
+            .replace("\"currency\":\"USD\",", "")
+            .replace(",\"rowOrder\":[\"i\",\"wage\"]", ""));
+    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("allowance", "currency", "rowOrder");
     mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.months[1].month").value("2026-12"));

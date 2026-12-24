@@ -1,6 +1,22 @@
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Plus, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { selectClass } from "@/components/EventDialog";
@@ -219,6 +235,12 @@ function MonthView({
   const set = (patch: Partial<LedgerMonth>) => onChange({ ...month, ...patch });
   const setItem = (id: string, patch: Partial<LedgerItem>) =>
     set({ items: month.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
+  const rowIds = s.rows.map((r) => r.id);
+  const rowName = (id: string | number) => s.rows.find((r) => r.id === id)?.name || "항목";
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   /** 항목이 아닌 행: 종류 표시와 한 번에 처리하기. 요금·구독은 아래 항목을 모두 바꾼다. */
   const fixed: Record<string, { kind: LedgerKind; empty?: boolean; toggle(done: boolean): void }> =
     {
@@ -270,126 +292,154 @@ function MonthView({
           돈이 들어오거나 나갔으면 처리에 표시하고 현재 잔액을 통장 잔액으로 고치세요. 처리한 항목은
           계산에서 빠집니다.
         </p>
-        <div className="mt-3 overflow-hidden rounded-xl border">
-          <table className="w-full table-fixed border-collapse text-sm tabular-nums">
-            <thead className="bg-secondary text-secondary-foreground">
-              <tr>
-                <th className="w-11 py-2">처리</th>
-                <th className="px-1 py-2 text-left">
-                  <span className="flex gap-1">
-                    <span className="flex-1">내용</span>
-                    <span className="hidden w-28 px-2 lg:block">종류</span>
-                  </span>
-                </th>
-                <th className="w-28 px-1 py-2 text-right lg:w-36 xl:w-44">
-                  금액<span className="block text-xs font-normal lg:hidden">예상 잔액</span>
-                </th>
-                <th className="hidden w-36 xl:w-44 px-1 py-2 text-right lg:table-cell">
-                  예상 잔액
-                </th>
-                <th className="w-9">
-                  <span className="sr-only">삭제</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.rows.map(({ id, name, amount, done, mixed, balance, item }) => (
-                <tr
-                  key={id}
-                  className={cn("border-t", done && "bg-muted/50 text-muted-foreground")}
-                >
-                  <td className="text-center">
-                    {item ? (
-                      <Check
-                        label={`${name || "항목"} 처리`}
-                        checked={done}
-                        onChange={(v) => setItem(id, { done: v })}
-                      />
-                    ) : (
-                      <Check
-                        label={`${name} 처리`}
-                        checked={done}
-                        mixed={mixed}
-                        disabled={fixed[id]!.empty}
-                        onChange={fixed[id]!.toggle}
-                      />
-                    )}
-                  </td>
-                  <td className="px-1 py-1.5">
-                    {item ? (
-                      <div className="flex flex-col gap-1 lg:flex-row">
-                        <NameInput
-                          label="항목 이름"
-                          value={name}
-                          onChange={(v) => setItem(id, { name: v })}
-                        />
-                        <select
-                          aria-label={`${name || "항목"} 종류`}
-                          className={cn(selectClass, "h-8 px-1 lg:w-28")}
-                          value={item.kind}
-                          onChange={(e) => setItem(id, { kind: e.target.value as LedgerKind })}
-                        >
-                          {Object.entries(LEDGER_KINDS).map(([kind, label]) => (
-                            <option key={kind} value={kind}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <span className="flex gap-1">
-                        <span className="flex-1">{name}</span>
-                        <span className="hidden w-28 px-2 text-muted-foreground lg:block">
-                          {LEDGER_KINDS[fixed[id]!.kind]}
-                        </span>
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-1 py-1.5 text-right">
-                    {item ? (
-                      <NumberInput
-                        label={`${name || "항목"} 금액`}
-                        value={item.amount}
-                        valid={isAmount}
-                        onChange={(v) => setItem(id, { amount: v })}
-                        className={cn("h-8 px-1 text-right", done && "line-through")}
-                      />
-                    ) : (
-                      <span className={cn(done && "line-through")}>
-                        {amount.toLocaleString("ko-KR")}
-                      </span>
-                    )}
-                    {/* 좁은 화면은 이름 칸을 넓히려고 예상 잔액을 금액 아래에 둔다. */}
-                    <span
-                      className={cn(
-                        "mt-1 block pr-1 text-xs text-muted-foreground lg:hidden",
-                        balance < 0 && "text-destructive",
-                      )}
-                    >
-                      {balance.toLocaleString("ko-KR")}
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={({ active, over }) => {
+            if (!over || active.id === over.id) return;
+            const from = rowIds.indexOf(String(active.id));
+            const to = rowIds.indexOf(String(over.id));
+            set({ rowOrder: arrayMove(rowIds, from, to) });
+          }}
+          accessibility={{
+            screenReaderInstructions: {
+              draggable:
+                "스페이스 키로 이동을 시작하고 방향키로 옮긴 뒤 스페이스 키로 놓으세요. Escape 키로 취소합니다.",
+            },
+            announcements: {
+              onDragStart: ({ active }) => `${rowName(active.id)} 이동 시작`,
+              onDragOver: ({ over }) =>
+                over ? `${rowName(over.id)} 위치` : "놓을 위치를 선택하세요.",
+              onDragEnd: () => "이동 완료",
+              onDragCancel: () => "이동 취소",
+            },
+          }}
+        >
+          <div className="mt-3 overflow-hidden rounded-xl border">
+            <table className="w-full table-fixed border-separate border-spacing-0 text-sm tabular-nums">
+              <thead className="bg-secondary text-secondary-foreground">
+                <tr>
+                  <th className="w-16 py-2 pr-2 text-right">처리</th>
+                  <th className="px-1 py-2 text-left">
+                    <span className="flex gap-1">
+                      <span className="flex-1">내용</span>
+                      <span className="hidden w-28 px-2 lg:block">종류</span>
                     </span>
-                  </td>
-                  <td
-                    className={cn(
-                      "hidden px-1 text-right lg:table-cell",
-                      balance < 0 && "text-destructive",
-                    )}
-                  >
-                    {balance.toLocaleString("ko-KR")}
-                  </td>
-                  <td>
-                    {item && (
-                      <DeleteButton
-                        label={`${name || "항목"} 삭제`}
-                        onClick={() => set({ items: month.items.filter((i) => i.id !== id) })}
-                      />
-                    )}
-                  </td>
+                  </th>
+                  <th className="w-28 px-1 py-2 text-right lg:w-36 xl:w-44">
+                    금액<span className="block text-xs font-normal lg:hidden">예상 잔액</span>
+                  </th>
+                  <th className="hidden w-36 xl:w-44 px-1 py-2 text-right lg:table-cell">
+                    예상 잔액
+                  </th>
+                  <th className="w-9">
+                    <span className="sr-only">삭제</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
+                  {s.rows.map(({ id, name, amount, done, mixed, balance, item }) => (
+                    <SortableRow
+                      key={id}
+                      id={id}
+                      name={name || "항목"}
+                      done={done}
+                      check={
+                        item ? (
+                          <Check
+                            label={`${name || "항목"} 처리`}
+                            checked={done}
+                            onChange={(v) => setItem(id, { done: v })}
+                          />
+                        ) : (
+                          <Check
+                            label={`${name} 처리`}
+                            checked={done}
+                            mixed={mixed}
+                            disabled={fixed[id]!.empty}
+                            onChange={fixed[id]!.toggle}
+                          />
+                        )
+                      }
+                    >
+                      <td className="px-1 py-1.5">
+                        {item ? (
+                          <div className="flex flex-col gap-1 lg:flex-row">
+                            <NameInput
+                              label="항목 이름"
+                              value={name}
+                              onChange={(v) => setItem(id, { name: v })}
+                            />
+                            <select
+                              aria-label={`${name || "항목"} 종류`}
+                              className={cn(selectClass, "h-8 px-1 lg:w-28")}
+                              value={item.kind}
+                              onChange={(e) => setItem(id, { kind: e.target.value as LedgerKind })}
+                            >
+                              {Object.entries(LEDGER_KINDS).map(([kind, label]) => (
+                                <option key={kind} value={kind}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <span className="flex gap-1">
+                            <span className="flex-1">{name}</span>
+                            <span className="hidden w-28 px-2 text-muted-foreground lg:block">
+                              {LEDGER_KINDS[fixed[id]!.kind]}
+                            </span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-1 py-1.5 text-right">
+                        {item ? (
+                          <NumberInput
+                            label={`${name || "항목"} 금액`}
+                            value={item.amount}
+                            valid={isAmount}
+                            onChange={(v) => setItem(id, { amount: v })}
+                            className={cn("h-8 px-1 text-right", done && "line-through")}
+                          />
+                        ) : (
+                          <span className={cn(done && "line-through")}>
+                            {amount.toLocaleString("ko-KR")}
+                          </span>
+                        )}
+                        {/* 좁은 화면은 이름 칸을 넓히려고 예상 잔액을 금액 아래에 둔다. */}
+                        <span
+                          className={cn(
+                            "mt-1 block pr-1 text-xs text-muted-foreground lg:hidden",
+                            balance < 0 && "text-destructive",
+                          )}
+                        >
+                          {balance.toLocaleString("ko-KR")}
+                        </span>
+                      </td>
+                      <td
+                        className={cn(
+                          "hidden px-1 text-right lg:table-cell",
+                          balance < 0 && "text-destructive",
+                        )}
+                      >
+                        {balance.toLocaleString("ko-KR")}
+                      </td>
+                      <td>
+                        {item && (
+                          <DeleteButton
+                            label={`${name || "항목"} 삭제`}
+                            onClick={() => set({ items: month.items.filter((i) => i.id !== id) })}
+                          />
+                        )}
+                      </td>
+                    </SortableRow>
+                  ))}
+                </SortableContext>
+              </tbody>
+            </table>
+          </div>
+        </DndContext>
         <Button
           size="sm"
           variant="outline"
@@ -510,6 +560,62 @@ function MonthView({
         </Panel>
       </div>
     </>
+  );
+}
+
+/** 손잡이로 위아래로 옮기는 표의 한 행. */
+function SortableRow({
+  id,
+  name,
+  done,
+  check,
+  children,
+}: {
+  id: string;
+  name: string;
+  done: boolean;
+  check: ReactNode;
+  children: ReactNode;
+}) {
+  const {
+    setNodeRef,
+    setActivatorNodeRef,
+    attributes,
+    listeners,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id });
+  return (
+    <tr
+      ref={setNodeRef}
+      // 행 높이가 서로 달라 크기는 바꾸지 않고 위아래로만 움직인다.
+      style={{ transform: CSS.Translate.toString(transform && { ...transform, x: 0 }), transition }}
+      // 줄을 칸에 그려야 끄는 동안 행과 함께 움직인다.
+      className={cn(
+        "[&>td]:border-t",
+        done && "bg-muted/50 text-muted-foreground",
+        isDragging && "relative z-10 bg-accent shadow-lg",
+      )}
+    >
+      <td>
+        <div className="flex items-center justify-end gap-1 pr-2">
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            aria-label={`${name} 이동`}
+            title="끌어서 이동"
+            className="inline-flex h-8 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+          >
+            <GripVertical aria-hidden className="size-4" />
+          </button>
+          {check}
+        </div>
+      </td>
+      {children}
+    </tr>
   );
 }
 

@@ -17,7 +17,7 @@ import java.util.List;
 /**
  * 달마다 현재 잔액에서 아직 처리하지 않은 수입·지출을 더하고 빼는 예상 잔액 가계부. 금액은 원 단위 정수다. done은 이미 현재 잔액에
  * 반영된 항목이라 화면 계산에서 뺀다. wageSource는 월급을 지난달·이번 달 근로장학 계획에서 가져올지, 시급과 시간을 직접 입력할지다.
- * defaultAllowance는 새 달에 넣는 용돈이다. 이 필드들이 생기기 전 문서도 읽도록 새 필드는 null을 허용하는 타입으로 둔다.
+ * defaultAllowance는 새 달에 넣는 용돈, rowOrder는 계산 표에서 옮긴 행의 순서다. 이 필드들이 생기기 전 문서도 읽도록 새 필드는 null을 허용하는 타입으로 둔다.
  */
 public record Ledger(
     @NotNull @Min(0) @Max(Ledger.MAX_AMOUNT) Long defaultAllowance,
@@ -36,7 +36,8 @@ public record Ledger(
       @NotNull @Size(max = 50) List<@NotNull @Valid Entry> bills,
       boolean shareReceived,
       @NotNull @Size(max = 50) List<@NotNull @Valid Subscription> subscriptions,
-      @NotNull @Size(max = 100) List<@NotNull @Valid Item> items) {}
+      @NotNull @Size(max = 100) List<@NotNull @Valid Item> items,
+      @NotNull @Size(max = 105) List<@NotBlank @Size(max = 64) String> rowOrder) {}
 
   /** 형과 나눠 내는 요금. */
   public record Entry(

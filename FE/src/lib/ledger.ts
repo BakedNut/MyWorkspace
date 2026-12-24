@@ -40,6 +40,8 @@ export const WAGE_SOURCES: Record<LedgerWageSource, string> = {
 export const MAX_MONTHS = 120;
 export const MAX_ENTRIES = 50;
 export const MAX_ITEMS = 100;
+/** 고정 행 5개와 항목. */
+const MAX_ROWS = MAX_ITEMS + 5;
 const MAX_AMOUNT = 1_000_000_000_000;
 
 export const isBalance = (n: number) => Number.isInteger(n) && Math.abs(n) <= MAX_AMOUNT;
@@ -112,20 +114,8 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
   const billsTotal = total(bills.map((b) => b.won));
   const share = Math.floor(billsTotal / 2);
 
-  let balance = m.balance;
-  let income = 0;
-  let expense = 0;
-  let assets = 0;
-  const rows: LedgerRow[] = [];
-  const add = (row: Omit<LedgerRow, "balance">) => {
-    if (!row.done) {
-      balance += row.amount;
-      if (row.item?.kind === "asset") assets += row.amount;
-      else if (row.amount > 0) income += row.amount;
-      else expense -= row.amount;
-    }
-    rows.push({ ...row, balance });
-  };
+  const unordered: Omit<LedgerRow, "balance">[] = [];
+  const add = (row: Omit<LedgerRow, "balance">) => unordered.push(row);
   // 요금·구독은 항목별로도 처리하므로 남은 금액만 뺀다. 모두 처리하면 전체 금액을 처리한 행으로 둔다.
   const addGroup = (id: string, name: string, entries: { won: number; done: boolean }[]) => {
     const unpaid = entries.filter((e) => !e.done);
@@ -152,6 +142,24 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
       item,
     });
 
+  let balance = m.balance;
+  let income = 0;
+  let expense = 0;
+  let assets = 0;
+  const position = new Map(m.rowOrder.map((id, i) => [id, i]));
+  const at = (row: { id: string }) => position.get(row.id) ?? position.size;
+  const rows = unordered
+    .sort((a, b) => at(a) - at(b))
+    .map((row): LedgerRow => {
+      if (!row.done) {
+        balance += row.amount;
+        if (row.item?.kind === "asset") assets += row.amount;
+        else if (row.amount > 0) income += row.amount;
+        else expense -= row.amount;
+      }
+      return { ...row, balance };
+    });
+
   return {
     rows,
     wage,
@@ -175,7 +183,7 @@ export function nextLedgerMonth(months: LedgerMonth[], current: string) {
   return next > current ? next : current;
 }
 
-/** 앞 달의 항목과 금액을 이어받고 처리 표시는 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈은 기본값으로 시작한다. */
+/** 앞 달의 항목과 금액, 행 순서를 이어받고 처리 표시는 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈은 기본값으로 시작한다. */
 export function newLedgerMonth(
   month: string,
   prev: LedgerMonth | undefined,
@@ -198,16 +206,17 @@ export function newLedgerMonth(
     shareReceived: false,
     subscriptions: reset(prev?.subscriptions ?? []),
     items: reset(prev?.items ?? []),
+    rowOrder: prev?.rowOrder ?? [],
   };
 }
 
 type Stored<T, K extends keyof T> = Omit<T, K> & { [P in K]?: T[P] | null };
 type StoredMonth = Stored<
   Omit<LedgerMonth, "subscriptions"> & { subscriptions: Stored<LedgerSubscription, "currency">[] },
-  "allowance" | "allowanceReceived"
+  "allowance" | "allowanceReceived" | "rowOrder"
 >;
 
-/** 첫 문서(V11)와 용돈·통화가 생기기 전에 저장한 달의 빈 필드를 채운다. */
+/** 첫 문서(V11)와 용돈·통화·행 순서가 생기기 전에 저장한 달의 빈 필드를 채운다. */
 export function normalizeLedger(
   input: Stored<Omit<Ledger, "months"> & { months: StoredMonth[] }, "defaultAllowance">,
 ): Ledger {
@@ -218,6 +227,7 @@ export function normalizeLedger(
       ...m,
       allowance: m.allowance ?? defaultAllowance,
       allowanceReceived: m.allowanceReceived ?? false,
+      rowOrder: m.rowOrder ?? [],
       subscriptions: m.subscriptions.map((s) => ({ ...s, currency: s.currency ?? "KRW" })),
     })),
   };
@@ -240,7 +250,8 @@ export function validateLedger(input: Ledger): string | null {
     if (
       m.bills.length > MAX_ENTRIES ||
       m.subscriptions.length > MAX_ENTRIES ||
-      m.items.length > MAX_ITEMS
+      m.items.length > MAX_ITEMS ||
+      m.rowOrder.length > MAX_ROWS
     )
       return "항목이 너무 많습니다.";
     const entries = [...m.bills, ...m.subscriptions, ...m.items];

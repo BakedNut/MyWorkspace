@@ -274,6 +274,7 @@ export interface LedgerMonth {
   shareReceived: boolean; // 형에게 절반을 받았는지
   subscriptions: LedgerSubscription[];
   items: LedgerItem[];
+  rowOrder: string[]; // 계산 표에서 옮긴 행 순서. 없는 행은 기본 순서로 뒤에 둔다
 }
 export interface Ledger {
   defaultAllowance: number; // 새 달에 넣는 용돈

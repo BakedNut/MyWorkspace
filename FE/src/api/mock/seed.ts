@@ -207,6 +207,7 @@ export const seedLedger = (): Ledger => ({
         { id: "i2", name: "식비", kind: "expense", amount: 150_000, done: false },
         { id: "i3", name: "외화", kind: "asset", amount: 100_000, done: false },
       ],
+      rowOrder: [],
     },
   ],
 });

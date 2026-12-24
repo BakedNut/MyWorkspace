@@ -1,12 +1,26 @@
-import type { ComponentType } from "react";
+import type { ComponentProps, ComponentType } from "react";
+import type { DndContext, DragEndEvent } from "@dnd-kit/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/api";
 import { seedLedger, seedWorkPlan } from "@/api/mock/seed";
 import { addMonth } from "@/lib/work-plan";
 import type { Ledger } from "@/types/domain";
 import { Route } from "./ledger";
+
+// jsdom에는 배치가 없어 끌기 대신 놓은 결과를 직접 전달한다.
+const dnd = vi.hoisted(() => ({ drop: undefined as ((e: DragEndEvent) => void) | undefined }));
+vi.mock("@dnd-kit/core", async (original) => {
+  const actual = await original<typeof import("@dnd-kit/core")>();
+  return {
+    ...actual,
+    DndContext: (props: ComponentProps<typeof DndContext>) => {
+      dnd.drop = props.onDragEnd;
+      return <actual.DndContext {...props} />;
+    },
+  };
+});
 
 const Page = Route.options.component as ComponentType;
 let save: ReturnType<typeof vi.fn<(input: Ledger) => Promise<Ledger>>>;
@@ -212,4 +226,26 @@ it("기본 용돈을 바꾸면 이번 달은 그대로 두고 다음에 만드�
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls.at(-1)![0].defaultAllowance).toBe(600_000);
   expect(lastSaved().map((m) => m.allowance)).toEqual([200_000, 600_000]);
+});
+
+it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", async () => {
+  setup();
+  await screen.findByLabelText("월급 이동");
+  const order = () =>
+    screen.getAllByRole("button", { name: / 이동$/ }).map((b) => b.getAttribute("aria-label"));
+  expect(order()).toHaveLength(8);
+  const drop = (from: string, to: string | null) =>
+    act(() => dnd.drop!({ active: { id: from }, over: to && { id: to } } as DragEndEvent));
+  drop("i2", null); // 표 밖에 놓으면 그대로 둔다
+  expect(order()[0]).toBe("월급 이동");
+  drop("i2", "wage");
+  drop("allowance", "subscriptions");
+  expect(order()).toEqual(
+    ["식비", "월급", "월세·공과금", "형에게 받을 돈", "구독", "용돈", "중고 판매", "외화"].map(
+      (name) => `${name} 이동`,
+    ),
+  );
+  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]!.rowOrder.slice(0, 2)).toEqual(["i2", "wage"]);
 });

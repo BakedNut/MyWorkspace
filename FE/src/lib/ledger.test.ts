@@ -58,6 +58,27 @@ describe("ledgerSummary", () => {
   });
 });
 
+describe("행 순서", () => {
+  it("옮긴 순서로 잔액을 쌓고, 순서에 없는 행은 기본 순서로 뒤에 둔다", () => {
+    const base = ledgerSummary(month(), NONE);
+    const s = ledgerSummary(month({ rowOrder: ["i2", "지운 항목", "bills"] }), NONE);
+    expect(s.rows.map((r) => [r.id, r.balance]).slice(0, 4)).toEqual([
+      ["i2", 850_000],
+      ["bills", 469_999],
+      ["wage", 869_999],
+      ["allowance", 1_069_999],
+    ]);
+    expect(s.rows).toHaveLength(base.rows.length);
+    expect(s.expected).toBe(base.expected);
+    expect(s.withoutAssets).toBe(base.withoutAssets);
+  });
+
+  it("새 달이 앞 달 순서를 이어받는다", () => {
+    const prev = month({ rowOrder: ["i2", "wage"] });
+    expect(newLedgerMonth("2026-12", prev, NONE, 0).rowOrder).toEqual(["i2", "wage"]);
+  });
+});
+
 describe("구독 통화", () => {
   const sub = (currency: LedgerCurrency, amount: number) => ({
     id: currency,
@@ -97,8 +118,8 @@ describe("구독 통화", () => {
   });
 });
 
-it("용돈·통화가 생기기 전에 저장한 가계부를 채운다", () => {
-  const { allowance: _a, allowanceReceived: _r, subscriptions, ...old } = month();
+it("용돈·통화·행 순서가 생기기 전에 저장한 가계부를 채운다", () => {
+  const { allowance: _a, allowanceReceived: _r, rowOrder: _o, subscriptions, ...old } = month();
   const stored = {
     months: [{ ...old, subscriptions: subscriptions.map(({ currency: _c, ...s }) => s) }],
   };
