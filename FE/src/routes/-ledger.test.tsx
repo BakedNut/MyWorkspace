@@ -337,3 +337,18 @@ it("삭제를 확인하는 중에 달을 바꾸면 바꾼 달은 다시 확인�
   fireEvent.click(screen.getByRole("button", { name: "이 달 삭제" }));
   expect(screen.getByLabelText("달 선택").querySelectorAll("option")).toHaveLength(2);
 });
+
+it("입력 칸에 있는 동안 다시 받은 값은 잘못된 글자를 쳐도 되돌리지 않는다", async () => {
+  const client = newClient();
+  setup(client);
+  const input = await screen.findByLabelText("현재 잔액", { selector: "input" });
+  fireEvent.focus(input);
+  const other = seedLedger();
+  other.months[0]!.balance = 777_000;
+  vi.mocked(api.ledger.get).mockResolvedValue(other);
+  await act(() => client.refetchQueries({ queryKey: ["ledger"] }));
+  await waitFor(() => expect(card("예상 잔액").getByText("₩966,999")).toBeInTheDocument());
+  fireEvent.change(input, { target: { value: "1000000ㅁ" } });
+  fireEvent.blur(input);
+  expect(input).toHaveValue("777,000");
+});

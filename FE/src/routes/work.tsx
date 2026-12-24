@@ -81,10 +81,13 @@ function WorkPage() {
     retry,
   } = useAutosave<WorkPlans>("work-plans", loaded, savePlans);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
+  // id가 있으면 그 계획의 설정, 없으면 새 계획.
+  const [dialog, setDialog] = useState<{ id?: string } | null>(null);
 
   const plans = draft?.plans ?? [];
   const plan = plans.find((p) => p.id === selectedId) ?? plans[0];
+  // 창을 연 뒤 다른 기기에서 지운 계획이면 다른 계획을 고치지 않도록 창을 닫는다.
+  const editing = plans.find((p) => p.id === dialog?.id);
 
   const updatePlan = (next: WorkPlan) =>
     change({ plans: plans.map((p) => (p.id === next.id ? next : p)) });
@@ -139,7 +142,11 @@ function WorkPage() {
               ))}
             </select>
           )}
-          <Button variant="outline" disabled={!plan} onClick={() => setDialog("edit")}>
+          <Button
+            variant="outline"
+            disabled={!plan}
+            onClick={() => plan && setDialog({ id: plan.id })}
+          >
             <Settings2 aria-hidden /> 계획 설정
           </Button>
           <Button
@@ -147,7 +154,7 @@ function WorkPage() {
             title={
               plans.length >= MAX_PLANS ? `계획은 ${MAX_PLANS}개까지 만들 수 있습니다.` : undefined
             }
-            onClick={() => setDialog("new")}
+            onClick={() => setDialog({})}
           >
             <Plus aria-hidden /> 새 계획
           </Button>
@@ -176,9 +183,9 @@ function WorkPage() {
       )}
       {plan && <PlanView plan={plan} holidays={holidays} onChange={updatePlan} />}
 
-      {dialog && draft && (
+      {dialog && draft && (!dialog.id || editing) && (
         <PlanDialog
-          plan={dialog === "edit" ? plan : undefined}
+          plan={editing}
           onClose={() => setDialog(null)}
           onSave={(next) => {
             const exists = plans.some((p) => p.id === next.id);

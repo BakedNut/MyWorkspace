@@ -912,7 +912,8 @@ function NumberInput({
   className?: string;
 }) {
   const [text, setText] = useState<string | null>(null);
-  const before = useRef(value);
+  // 이번 입력으로 값을 바꾸기 전의 값. 아직 바꾸지 않았으면 null이다.
+  const before = useRef<number | null>(null);
   const parse = (t: string) => Number(t.replace(/[\s,₩원]/g, ""));
   const invalid = text !== null && !valid(parse(text));
   return (
@@ -923,18 +924,20 @@ function NumberInput({
       aria-invalid={invalid || undefined}
       value={text ?? value.toLocaleString("ko-KR")}
       onFocus={() => {
-        before.current = value;
+        before.current = null;
         setText(value ? String(value) : "");
       }}
       onBlur={() => {
         // 입력하는 동안 앞부분(9.99의 9)이 이미 반영됐을 수 있다.
-        if (invalid && value !== before.current) onChange(before.current);
+        if (invalid && before.current !== null) onChange(before.current);
         setText(null);
       }}
       onChange={(e) => {
         setText(e.target.value);
         const next = parse(e.target.value);
-        if (valid(next)) onChange(next);
+        if (!valid(next)) return;
+        before.current ??= value;
+        onChange(next);
       }}
       className={cn("tabular-nums", className, invalid && "border-destructive text-destructive")}
     />

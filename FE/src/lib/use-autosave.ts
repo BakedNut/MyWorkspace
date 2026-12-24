@@ -84,8 +84,8 @@ export function useAutosave<T extends object>(
       setState("saving");
       try {
         await queueSave(saveSession(qc, key), save, draft);
-        // 저장 전에 시작한 조회가 늦게 끝나 옛 값으로 되돌리지 않게 한다.
-        await qc.cancelQueries({ queryKey: [key] });
+        // 저장 전에 시작한 조회가 늦게 끝나 옛 값으로 되돌리지 않게 한다. [key, …]인 다른 조회는 그대로 둔다.
+        await qc.cancelQueries({ queryKey: [key], exact: true });
         // 그사이 고친 초안이 있으면 캐시를 옛 초안으로 덮지 않는다.
         if (saving === version.current) {
           unsaved.current = null;
@@ -111,7 +111,7 @@ export function useAutosave<T extends object>(
       window.addEventListener("beforeunload", session.warn);
       queueSave(session, save, pending)
         .then(async () => {
-          await qc.cancelQueries({ queryKey: [key] });
+          await qc.cancelQueries({ queryKey: [key], exact: true });
           qc.setQueryData([key], pending);
           if (session.left !== pending) return;
           session.left = null;
