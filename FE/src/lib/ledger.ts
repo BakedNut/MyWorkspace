@@ -179,12 +179,21 @@ export function nextLedgerMonth(months: LedgerMonth[], current: string) {
   return next > current ? next : current;
 }
 
-/** 앞 달의 항목과 금액, 행 순서를 이어받고 처리 표시는 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈은 기본값으로 시작한다. */
+/** 기본 월세를 ‘월세’ 요금에 넣는다. 그 요금이 없으면 맨 앞에 만든다. */
+function withRent(bills: LedgerEntry[], amount: number, month: string): LedgerEntry[] {
+  const isRent = (b: LedgerEntry) => b.name.trim() === "월세";
+  if (!amount) return bills;
+  if (bills.some(isRent)) return bills.map((b) => (isRent(b) ? { ...b, amount } : b));
+  if (bills.length >= MAX_ENTRIES) return bills;
+  return [{ id: `rent-${month}`, name: "월세", amount, done: false }, ...bills];
+}
+
+/** 앞 달의 항목과 금액, 행 순서를 이어받고 처리 표시는 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈과 월세는 기본값으로 시작한다. */
 export function newLedgerMonth(
   month: string,
   prev: LedgerMonth | undefined,
   context: LedgerContext,
-  allowance: number,
+  defaults: Pick<Ledger, "defaultAllowance" | "defaultRent">,
 ): LedgerMonth {
   const reset = <T extends LedgerEntry>(entries: T[]) =>
     entries.map((e) => ({ ...e, done: false }));
@@ -196,9 +205,9 @@ export function newLedgerMonth(
     hourlyWage: prev?.hourlyWage ?? DEFAULT_WAGE,
     workHours: prev?.workHours ?? 0,
     wageReceived: false,
-    allowance,
+    allowance: defaults.defaultAllowance,
     allowanceReceived: false,
-    bills: reset(prev?.bills ?? []),
+    bills: withRent(reset(prev?.bills ?? []), defaults.defaultRent, month),
     subscriptions: reset(prev?.subscriptions ?? []),
     items: reset(prev?.items ?? []),
     rowOrder: prev?.rowOrder ?? [],
@@ -213,11 +222,15 @@ type StoredMonth = Stored<
 
 /** 첫 문서(V11)와 용돈·통화·행 순서가 생기기 전에 저장한 달의 빈 필드를 채운다. */
 export function normalizeLedger(
-  input: Stored<Omit<Ledger, "months"> & { months: StoredMonth[] }, "defaultAllowance">,
+  input: Stored<
+    Omit<Ledger, "months"> & { months: StoredMonth[] },
+    "defaultAllowance" | "defaultRent"
+  >,
 ): Ledger {
   const defaultAllowance = input.defaultAllowance ?? DEFAULT_ALLOWANCE;
   return {
     defaultAllowance,
+    defaultRent: input.defaultRent ?? 0,
     months: input.months.map((m) => ({
       ...m,
       allowance: m.allowance ?? defaultAllowance,
@@ -231,7 +244,8 @@ export function normalizeLedger(
 /** 서버(LedgerService)와 같은 규칙. 목업에서 쓴다. */
 export function validateLedger(input: Ledger): string | null {
   if (input.months.length > MAX_MONTHS) return `가계부는 ${MAX_MONTHS}개월까지 저장할 수 있습니다.`;
-  if (!isAmount(input.defaultAllowance)) return "기본 용돈을 확인하세요.";
+  if (!isAmount(input.defaultAllowance) || !isAmount(input.defaultRent))
+    return "기본 용돈과 기본 월세를 확인하세요.";
   for (const [i, m] of input.months.entries()) {
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(m.month) ||

@@ -513,7 +513,7 @@ class ApiIntegrationTest {
     String november = month.formatted("2026-11");
     String december = month.formatted("2026-12");
     String valid =
-        "{\"defaultAllowance\":500000,\"months\":[" + november + "," + december + "]}";
+        "{\"defaultAllowance\":500000,\"defaultRent\":300000,\"months\":[" + november + "," + december + "]}";
     mvc.perform(
             put("/api/ledger")
                 .header(SecurityConfig.CLIENT_HEADER, LAN)
@@ -527,9 +527,10 @@ class ApiIntegrationTest {
     String saved = docs.findRaw("ledger").orElseThrow();
     for (String invalid :
         List.of(
-            "{\"defaultAllowance\":0,\"months\":[" + december + "," + november + "]}",
-            "{\"defaultAllowance\":0,\"months\":[" + november + "," + november + "]}",
+            "{\"defaultAllowance\":0,\"defaultRent\":0,\"months\":[" + december + "," + november + "]}",
+            "{\"defaultAllowance\":0,\"defaultRent\":0,\"months\":[" + november + "," + november + "]}",
             "{\"months\":[]}",
+            valid.replace("\"defaultRent\":300000", "\"defaultRent\":-1"),
             valid.replace("9.99", "9.999"),
             valid.replace("USD", "JPY"),
             valid.replace("USD", "EUR"),
@@ -561,11 +562,11 @@ class ApiIntegrationTest {
     docs.saveRaw(
         "ledger",
         saved
-            .replace("\"defaultAllowance\":500000,", "")
+            .replace("\"defaultAllowance\":500000,\"defaultRent\":300000,", "")
             .replace("\"allowance\":500000,\"allowanceReceived\":false,", "\"shareReceived\":true,")
             .replace("\"currency\":\"USD\",", "")
             .replace(",\"rowOrder\":[\"i\",\"wage\"]", ""));
-    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("allowance", "currency", "rowOrder");
+    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("llowance", "defaultRent", "currency", "rowOrder");
     mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.months[1].month").value("2026-12"));

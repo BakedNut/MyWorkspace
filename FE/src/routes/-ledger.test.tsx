@@ -148,6 +148,7 @@ it("저장에 실패한 채 떠났다 돌아오면 그 입력으로 다시 저�
 it("월급을 근로장학 계획의 지난달·이번 달 근무분에서 가져온다", async () => {
   vi.mocked(api.ledger.get).mockResolvedValue({
     defaultAllowance: 500_000,
+    defaultRent: 0,
     months: [{ ...seedLedger().months[0]!, month: "2026-10", wageSource: "previous" }],
   });
   setup();
@@ -165,6 +166,7 @@ it("근로장학 계획을 불러오지 못하면 알리고 틀린 잔액으로 
   vi.mocked(api.work.get).mockRejectedValue(new ApiError("서버 오류", "NETWORK"));
   vi.mocked(api.ledger.get).mockResolvedValue({
     defaultAllowance: 500_000,
+    defaultRent: 0,
     months: [{ ...seedLedger().months[0]!, wageSource: "previous" }],
   });
   setup();
@@ -217,15 +219,28 @@ it("환율을 못 받으면 외화 구독이 있을 때만 알리고 새 달을 
   expect(screen.getByRole("button", { name: /만들기$/ })).toBeDisabled();
 });
 
-it("기본 용돈을 바꾸면 이번 달은 그대로 두고 다음에 만드는 달부터 쓴다", async () => {
+it("기본값은 버튼을 눌러야 보이고, 바꾸면 다음에 만드는 달부터 쓴다", async () => {
   setup();
-  fireEvent.change(await screen.findByLabelText("기본 용돈"), { target: { value: "600,000" } });
-  expect(screen.getByLabelText("이번 달 용돈")).toHaveValue("200,000");
+  const open = await screen.findByRole("button", { name: "기본값" });
+  expect(screen.queryByLabelText("기본 용돈")).not.toBeInTheDocument();
+  fireEvent.click(open);
+  fireEvent.change(screen.getByLabelText("기본 용돈"), { target: { value: "600,000" } });
+  fireEvent.change(screen.getByLabelText("기본 월세"), { target: { value: "310000" } });
+  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+  expect(screen.getByLabelText("용돈")).toHaveValue("200,000");
+  expect(screen.getByLabelText("월세 금액")).toHaveValue("300,000");
   fireEvent.click(screen.getByRole("button", { name: /만들기$/ }));
-  expect(screen.getByLabelText("이번 달 용돈")).toHaveValue("600,000");
+  expect(screen.getByLabelText("용돈")).toHaveValue("600,000");
+  expect(screen.getByLabelText("월세 금액")).toHaveValue("310,000");
   await waitFor(() => expect(save).toHaveBeenCalled());
-  expect(save.mock.calls.at(-1)![0].defaultAllowance).toBe(600_000);
-  expect(lastSaved().map((m) => m.allowance)).toEqual([200_000, 600_000]);
+  expect(save.mock.calls.at(-1)![0]).toMatchObject({
+    defaultAllowance: 600_000,
+    defaultRent: 310_000,
+  });
+  expect(lastSaved().map((m) => [m.allowance, m.bills[0]!.amount])).toEqual([
+    [200_000, 300_000],
+    [600_000, 310_000],
+  ]);
 });
 
 it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", async () => {

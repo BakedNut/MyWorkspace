@@ -21,6 +21,7 @@ const month = (patch: Partial<LedgerMonth> = {}): LedgerMonth => ({
 });
 
 const NONE: LedgerContext = { plans: [], rates: undefined };
+const DEFAULTS = { defaultAllowance: 450_000, defaultRent: 0 };
 const RATES = { JPY: 9.1, USD: 1_400.5, INR: 16, ARS: 1 };
 
 describe("ledgerSummary", () => {
@@ -56,6 +57,31 @@ describe("ledgerSummary", () => {
   });
 });
 
+describe("기본 월세", () => {
+  const bills = (prev: LedgerMonth | undefined, defaultRent: number) =>
+    newLedgerMonth("2026-12", prev, NONE, { ...DEFAULTS, defaultRent }).bills.map((b) => [
+      b.name,
+      b.amount,
+      b.done,
+    ]);
+
+  it("새 달의 월세를 기본값으로 바꾸고 다른 요금은 이어받는다", () => {
+    const paid = month().bills.map((b) => ({ ...b, done: true }));
+    expect(bills(month({ bills: paid }), 310_000)).toEqual([
+      ["월세", 310_000, false],
+      ["관리비", 80_001, false],
+    ]);
+    expect(bills(month(), 0)[0]).toEqual(["월세", 300_000, false]);
+  });
+
+  it("월세가 없으면 맨 앞에 만들고, 0원이면 만들지 않는다", () => {
+    const noRent = month({ bills: month().bills.slice(1) });
+    expect(bills(noRent, 310_000).map(([name]) => name)).toEqual(["월세", "관리비"]);
+    expect(bills(undefined, 310_000)).toEqual([["월세", 310_000, false]]);
+    expect(bills(undefined, 0)).toEqual([]);
+  });
+});
+
 describe("행 순서", () => {
   it("옮긴 순서로 잔액을 쌓고, 순서에 없는 행은 기본 순서로 뒤에 둔다", () => {
     const base = ledgerSummary(month(), NONE);
@@ -73,7 +99,7 @@ describe("행 순서", () => {
 
   it("새 달이 앞 달 순서를 이어받는다", () => {
     const prev = month({ rowOrder: ["i2", "wage"] });
-    expect(newLedgerMonth("2026-12", prev, NONE, 0).rowOrder).toEqual(["i2", "wage"]);
+    expect(newLedgerMonth("2026-12", prev, NONE, DEFAULTS).rowOrder).toEqual(["i2", "wage"]);
   });
 });
 
@@ -125,7 +151,11 @@ it("용돈·통화·행 순서가 생기기 전에 저장한 가계부를 채운
   expect(ledger.defaultAllowance).toBe(500_000);
   expect(ledger.months[0]).toEqual(month({ allowance: 500_000 }));
   expect(normalizeLedger(ledger)).toEqual(ledger);
-  expect(normalizeLedger({ months: [] })).toEqual({ defaultAllowance: 500_000, months: [] });
+  expect(normalizeLedger({ months: [] })).toEqual({
+    defaultAllowance: 500_000,
+    defaultRent: 0,
+    months: [],
+  });
 });
 
 describe("근로장학 월급", () => {
@@ -164,7 +194,7 @@ describe("근로장학 월급", () => {
 describe("새 달", () => {
   it("항목과 금액을 이어받고 처리 표시를 지우며 따로 둔 돈을 뺀 예상 잔액으로 시작한다", () => {
     const prev = month({ wageReceived: true });
-    const next = newLedgerMonth("2026-12", prev, NONE, 450_000);
+    const next = newLedgerMonth("2026-12", prev, NONE, DEFAULTS);
     expect(next.balance).toBe(ledgerSummary(prev, NONE).withoutAssets);
     expect(next.allowance).toBe(450_000);
     expect(next).toMatchObject({
@@ -177,7 +207,9 @@ describe("새 달", () => {
       [5_000, false],
     ]);
     expect(prev.subscriptions[1]!.done).toBe(true);
-    expect(validateLedger({ defaultAllowance: 0, months: [prev, next] })).toBeNull();
+    expect(
+      validateLedger({ defaultAllowance: 0, defaultRent: 0, months: [prev, next] }),
+    ).toBeNull();
   });
 
   it("요금·구독 묶음은 일부만 처리하면 남은 금액, 모두 처리하면 전체 금액을 처리한 행으로 보여 준다", () => {
@@ -219,5 +251,5 @@ it("서버가 거부하는 값을 거부한다", () => {
     [month({ bills: [{ ...entry, name: "가".repeat(41) }] })],
     [month({ items: [{ ...entry, kind: "toString" as "asset" }] })],
   ])
-    expect(validateLedger({ defaultAllowance: 0, months })).not.toBeNull();
+    expect(validateLedger({ defaultAllowance: 0, defaultRent: 0, months })).not.toBeNull();
 });

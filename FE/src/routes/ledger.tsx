@@ -16,12 +16,20 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { GripVertical, Plus, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Settings, Trash2 } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { selectClass } from "@/components/EventDialog";
 import { SaveStatus } from "@/components/SaveStatus";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   CURRENCIES,
@@ -155,13 +163,14 @@ function LedgerPage() {
               </Button>
             </>
           )}
+          {draft && <DefaultsDialog ledger={draft} onChange={change} />}
           <Button
             disabled={!draft || !canCarry || months.length >= MAX_MONTHS}
             onClick={() => {
               if (!draft) return;
               change({
                 ...draft,
-                months: [...months, newLedgerMonth(next, last, context, draft.defaultAllowance)],
+                months: [...months, newLedgerMonth(next, last, context, draft)],
               });
               setSelected(next);
             }}
@@ -205,8 +214,6 @@ function LedgerPage() {
           month={month}
           context={context}
           updatedAt={exchange?.updatedAt}
-          defaultAllowance={draft.defaultAllowance}
-          onDefaultAllowance={(defaultAllowance) => change({ ...draft, defaultAllowance })}
           onChange={(m) =>
             change({ ...draft, months: months.map((x) => (x.month === m.month ? m : x)) })
           }
@@ -216,19 +223,57 @@ function LedgerPage() {
   );
 }
 
+/** 새 달에 넣을 용돈과 월세. 자주 고치지 않아 버튼을 눌러야 보인다. */
+function DefaultsDialog({ ledger, onChange }: { ledger: Ledger; onChange(ledger: Ledger): void }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Settings aria-hidden /> 기본값
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>새 달 기본값</DialogTitle>
+          <DialogDescription>
+            다음에 만드는 달부터 들어가고 바로 저장됩니다. 이미 만든 달은 바뀌지 않습니다.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="space-y-1 text-sm">
+          <span>기본 용돈 (원)</span>
+          <NumberInput
+            label="기본 용돈"
+            value={ledger.defaultAllowance}
+            valid={isAmount}
+            onChange={(defaultAllowance) => onChange({ ...ledger, defaultAllowance })}
+          />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>기본 월세 (원)</span>
+          <NumberInput
+            label="기본 월세"
+            value={ledger.defaultRent}
+            valid={isAmount}
+            onChange={(defaultRent) => onChange({ ...ledger, defaultRent })}
+          />
+          <span className="block text-xs text-muted-foreground">
+            0원이면 앞 달의 월세를 그대로 이어받습니다.
+          </span>
+        </label>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function MonthView({
   month,
   context,
   updatedAt,
-  defaultAllowance,
-  onDefaultAllowance,
   onChange,
 }: {
   month: LedgerMonth;
   context: LedgerContext;
   updatedAt: string | undefined;
-  defaultAllowance: number;
-  onDefaultAllowance(value: number): void;
   onChange(month: LedgerMonth): void;
 }) {
   const s = ledgerSummary(month, context);
@@ -501,27 +546,15 @@ function MonthView({
               </label>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <label className="space-y-1">
-              <span>이번 달 용돈</span>
-              <NumberInput
-                label="이번 달 용돈"
-                value={month.allowance}
-                valid={isAmount}
-                onChange={(allowance) => set({ allowance })}
-              />
-            </label>
-            <label className="space-y-1">
-              <span>기본 용돈</span>
-              <NumberInput
-                label="기본 용돈"
-                value={defaultAllowance}
-                valid={isAmount}
-                onChange={onDefaultAllowance}
-              />
-            </label>
-          </div>
-          <p className="text-xs text-muted-foreground">기본 용돈은 다음에 만드는 달부터 씁니다.</p>
+          <label className="space-y-1 text-sm">
+            <span>용돈 (원)</span>
+            <NumberInput
+              label="용돈"
+              value={month.allowance}
+              valid={isAmount}
+              onChange={(allowance) => set({ allowance })}
+            />
+          </label>
           <Totals
             rows={[
               ["월급", s.wage.pay],

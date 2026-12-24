@@ -277,5 +277,6 @@ export interface LedgerMonth {
 }
 export interface Ledger {
   defaultAllowance: number; // 새 달에 넣는 용돈
+  defaultRent: number; // 새 달에 넣는 월세. 0이면 앞 달 금액을 이어받는다
   months: LedgerMonth[]; // 오래된 달부터
 }

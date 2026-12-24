@@ -183,6 +183,7 @@ export const seedWorkPlan = (): WorkPlan => {
 // 실제 가계부가 아닌 지어낸 금액이다.
 export const seedLedger = (): Ledger => ({
   defaultAllowance: 500_000,
+  defaultRent: 300_000,
   months: [
     {
       month: todayKey().slice(0, 7),
