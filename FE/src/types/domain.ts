@@ -270,8 +270,7 @@ export interface LedgerMonth {
   wageReceived: boolean;
   allowance: number; // 용돈
   allowanceReceived: boolean;
-  bills: LedgerEntry[]; // 형과 반씩 내는 월세·공과금
-  shareReceived: boolean; // 형에게 절반을 받았는지
+  bills: LedgerEntry[]; // 월세·공과금
   subscriptions: LedgerSubscription[];
   items: LedgerItem[];
   rowOrder: string[]; // 계산 표에서 옮긴 행 순서. 없는 행은 기본 순서로 뒤에 둔다

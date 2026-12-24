@@ -34,12 +34,11 @@ public record Ledger(
       @NotNull @Min(0) @Max(MAX_AMOUNT) Long allowance,
       @NotNull Boolean allowanceReceived,
       @NotNull @Size(max = 50) List<@NotNull @Valid Entry> bills,
-      boolean shareReceived,
       @NotNull @Size(max = 50) List<@NotNull @Valid Subscription> subscriptions,
       @NotNull @Size(max = 100) List<@NotNull @Valid Item> items,
       @NotNull @Size(max = 105) List<@NotBlank @Size(max = 64) String> rowOrder) {}
 
-  /** 형과 나눠 내는 요금. */
+  /** 월세·공과금 요금. */
   public record Entry(
       @NotBlank @Size(max = 64) String id,
       @NotNull @Size(max = 40) String name,

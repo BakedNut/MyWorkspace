@@ -40,7 +40,7 @@ export const WAGE_SOURCES: Record<LedgerWageSource, string> = {
 export const MAX_MONTHS = 120;
 export const MAX_ENTRIES = 50;
 export const MAX_ITEMS = 100;
-/** 고정 행 5개와 항목. */
+/** 항목과 고정 행. 서버와 같이 5개까지 여유를 둔다. */
 const MAX_ROWS = MAX_ITEMS + 5;
 const MAX_AMOUNT = 1_000_000_000_000;
 
@@ -101,8 +101,7 @@ export interface LedgerRow {
 }
 
 /**
- * 현재 잔액에서 아직 처리하지 않은 행을 차례로 더하고 뺀다. 공동 요금은 내가 전액 내고 절반을
- * 형에게 받는 것으로 계산한다. 둘 다 처리하지 않았으면 절반만 내는 것과 같다.
+ * 현재 잔액에서 아직 처리하지 않은 행을 차례로 더하고 뺀다.
  */
 export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
   const wage = ledgerWage(m, plans);
@@ -112,7 +111,6 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
     done: s.done,
   }));
   const billsTotal = total(bills.map((b) => b.won));
-  const share = Math.floor(billsTotal / 2);
 
   const unordered: Omit<LedgerRow, "balance">[] = [];
   const add = (row: Omit<LedgerRow, "balance">) => unordered.push(row);
@@ -131,7 +129,6 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
   add({ id: "wage", name: "월급", amount: wage.pay, done: m.wageReceived });
   add({ id: "allowance", name: "용돈", amount: m.allowance, done: m.allowanceReceived });
   addGroup("bills", "월세·공과금", bills);
-  add({ id: "share", name: "형에게 받을 돈", amount: share, done: m.shareReceived });
   addGroup("subscriptions", "구독", subscriptions);
   for (const item of m.items)
     add({
@@ -164,7 +161,6 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
     rows,
     wage,
     billsTotal,
-    share,
     subscriptionsTotal: total(subscriptions.map((x) => x.won)),
     unpaidSubscriptions: total(subscriptions.filter((x) => !x.done).map((x) => x.won)),
     income,
@@ -203,7 +199,6 @@ export function newLedgerMonth(
     allowance,
     allowanceReceived: false,
     bills: reset(prev?.bills ?? []),
-    shareReceived: false,
     subscriptions: reset(prev?.subscriptions ?? []),
     items: reset(prev?.items ?? []),
     rowOrder: prev?.rowOrder ?? [],

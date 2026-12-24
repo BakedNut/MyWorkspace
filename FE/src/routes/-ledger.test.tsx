@@ -53,10 +53,10 @@ const card = (name: string) => within(screen.getByRole("group", { name }));
 it("들어올 돈·나갈 돈·예상 잔액과 따로 둔 돈을 뺀 잔액을 보여 준다", async () => {
   setup();
   expect(await screen.findByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,000,000");
-  expect(card("들어올 돈").getByText("₩820,000")).toBeInTheDocument();
+  expect(card("들어올 돈").getByText("₩630,000")).toBeInTheDocument();
   expect(card("나갈 돈").getByText("₩540,001")).toBeInTheDocument();
-  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
-  expect(card("예상 잔액").getByText("따로 둔 돈 제외 ₩1,279,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,189,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("따로 둔 돈 제외 ₩1,089,999")).toBeInTheDocument();
 });
 
 it("처리 표시와 쉼표를 넣은 잔액을 계산에 반영하고 자동 저장한다", async () => {
@@ -66,7 +66,7 @@ it("처리 표시와 쉼표를 넣은 잔액을 계산에 반영하고 자동 �
   fireEvent.change(screen.getByLabelText("현재 잔액", { selector: "input" }), {
     target: { value: "1,390,000" },
   });
-  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,189,999")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]).toMatchObject({ balance: 1_390_000, wageReceived: true });
   expect(lastSaved()[0]!.subscriptions[0]!.done).toBe(true);
@@ -92,9 +92,9 @@ it("항목을 추가·수정·삭제한다", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "항목 추가" }));
   fireEvent.change(screen.getAllByLabelText("항목 이름").at(-1)!, { target: { value: "선물" } });
   fireEvent.change(screen.getByLabelText("선물 금액"), { target: { value: "49999" } });
-  expect(card("예상 잔액").getByText("₩1,330,000")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,140,000")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("선물 종류"), { target: { value: "income" } });
-  expect(card("예상 잔액").getByText("₩1,429,998")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,239,998")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "식비 삭제" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]!.items.map((i) => [i.name, i.kind, i.amount])).toEqual([
@@ -112,7 +112,7 @@ it("다음 달을 이어 만들고, 확인한 뒤에만 달을 삭제한다", as
   await screen.findByLabelText("달 선택");
   fireEvent.click(screen.getByRole("button", { name: `${label(next)} 만들기` }));
   expect(screen.getByLabelText("달 선택")).toHaveValue(next);
-  expect(screen.getByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,279,999");
+  expect(screen.getByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,089,999");
   await waitFor(() => expect(lastSaved().map((m) => m.month)).toEqual([first, next]));
   fireEvent.click(screen.getByRole("button", { name: "이 달 삭제" }));
   expect(screen.getByLabelText("달 선택")).toHaveValue(next);
@@ -198,7 +198,7 @@ it("구독 통화를 고르면 환율로 바꾼 원화를 계산에 넣는다", 
   const panel = within(screen.getByRole("region", { name: "구독" }));
   expect(panel.getAllByText("₩13,986")).toHaveLength(2); // 항목과 아직 낼 돈
   expect(panel.getByText(/1달러 1,400원/)).toBeInTheDocument();
-  expect(card("예상 잔액").getByText("₩1,376,013")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,186,013")).toBeInTheDocument();
   // 원으로 되돌리면 정수로 반올림한다.
   fireEvent.blur(screen.getByLabelText("음악 금액"));
   fireEvent.change(screen.getByLabelText("음악 통화"), { target: { value: "KRW" } });
@@ -233,7 +233,7 @@ it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", 
   await screen.findByLabelText("월급 이동");
   const order = () =>
     screen.getAllByRole("button", { name: / 이동$/ }).map((b) => b.getAttribute("aria-label"));
-  expect(order()).toHaveLength(8);
+  expect(order()).toHaveLength(7);
   const drop = (from: string, to: string | null) =>
     act(() => dnd.drop!({ active: { id: from }, over: to && { id: to } } as DragEndEvent));
   drop("i2", null); // 표 밖에 놓으면 그대로 둔다
@@ -241,11 +241,11 @@ it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", 
   drop("i2", "wage");
   drop("allowance", "subscriptions");
   expect(order()).toEqual(
-    ["식비", "월급", "월세·공과금", "형에게 받을 돈", "구독", "용돈", "중고 판매", "외화"].map(
+    ["식비", "월급", "월세·공과금", "구독", "용돈", "중고 판매", "외화"].map(
       (name) => `${name} 이동`,
     ),
   );
-  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,189,999")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]!.rowOrder.slice(0, 2)).toEqual(["i2", "wage"]);
 });

@@ -251,7 +251,6 @@ function MonthView({
         empty: !month.bills.length,
         toggle: (done) => set({ bills: month.bills.map((b) => ({ ...b, done })) }),
       },
-      share: { kind: "income", toggle: (shareReceived) => set({ shareReceived }) },
       subscriptions: {
         kind: "expense",
         empty: !month.subscriptions.length,
@@ -535,7 +534,7 @@ function MonthView({
           <Totals
             rows={[
               ["합계", s.billsTotal],
-              ["내 몫", s.billsTotal - s.share],
+              ["내 몫", Math.ceil(s.billsTotal / 2)],
             ]}
           />
         </Panel>

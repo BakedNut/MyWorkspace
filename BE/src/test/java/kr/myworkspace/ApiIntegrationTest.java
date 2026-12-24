@@ -505,7 +505,7 @@ class ApiIntegrationTest {
         .andExpect(content().json("{\"months\":[]}"));
     String month =
         "{\"month\":\"%s\",\"balance\":-5000,\"wageSource\":\"previous\",\"hourlyWage\":10320,\"workHours\":40.5,"
-            + "\"wageReceived\":false,\"allowance\":500000,\"allowanceReceived\":false,\"shareReceived\":true,"
+            + "\"wageReceived\":false,\"allowance\":500000,\"allowanceReceived\":false,"
             + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
             + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"currency\":\"USD\",\"amount\":9.99,\"done\":false}],"
             + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
@@ -557,11 +557,12 @@ class ApiIntegrationTest {
     }
     assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
     // 용돈·통화·행 순서가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
+    // 없앤 shareReceived가 남아 있어도 읽는다.
     docs.saveRaw(
         "ledger",
         saved
             .replace("\"defaultAllowance\":500000,", "")
-            .replace("\"allowance\":500000,\"allowanceReceived\":false,", "")
+            .replace("\"allowance\":500000,\"allowanceReceived\":false,", "\"shareReceived\":true,")
             .replace("\"currency\":\"USD\",", "")
             .replace(",\"rowOrder\":[\"i\",\"wage\"]", ""));
     assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("allowance", "currency", "rowOrder");

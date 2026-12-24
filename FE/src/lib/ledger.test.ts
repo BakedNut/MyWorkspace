@@ -30,31 +30,29 @@ describe("ledgerSummary", () => {
       ["월급", 400_000, 1_400_000],
       ["용돈", 200_000, 1_600_000],
       ["월세·공과금", -380_001, 1_219_999],
-      ["형에게 받을 돈", 190_000, 1_409_999],
-      ["구독", -10_000, 1_399_999],
-      ["중고 판매", 30_000, 1_429_999],
-      ["식비", -150_000, 1_279_999],
-      ["외화", 100_000, 1_379_999],
+      ["구독", -10_000, 1_209_999],
+      ["중고 판매", 30_000, 1_239_999],
+      ["식비", -150_000, 1_089_999],
+      ["외화", 100_000, 1_189_999],
     ]);
     expect(s).toMatchObject({
-      income: 820_000,
+      income: 630_000,
       expense: 540_001,
       assets: 100_000,
-      expected: 1_379_999,
-      withoutAssets: 1_279_999,
+      expected: 1_189_999,
+      withoutAssets: 1_089_999,
       subscriptionsTotal: 15_000,
     });
   });
 
-  it("처리한 항목은 계산에서 빼고, 요금을 냈어도 형에게 받을 돈은 받을 때까지 남긴다", () => {
+  it("처리한 항목은 계산에서 뺀다", () => {
     const base = month();
     const paid = {
       ...base,
       wageReceived: true,
       bills: base.bills.map((b) => ({ ...b, done: true })),
     };
-    expect(ledgerSummary(paid, NONE)).toMatchObject({ share: 190_000, expected: 1_360_000 });
-    expect(ledgerSummary({ ...paid, shareReceived: true }, NONE).expected).toBe(1_170_000);
+    expect(ledgerSummary(paid, NONE).expected).toBe(1_170_000);
   });
 });
 
@@ -165,7 +163,7 @@ describe("근로장학 월급", () => {
 
 describe("새 달", () => {
   it("항목과 금액을 이어받고 처리 표시를 지우며 따로 둔 돈을 뺀 예상 잔액으로 시작한다", () => {
-    const prev = month({ wageReceived: true, shareReceived: true });
+    const prev = month({ wageReceived: true });
     const next = newLedgerMonth("2026-12", prev, NONE, 450_000);
     expect(next.balance).toBe(ledgerSummary(prev, NONE).withoutAssets);
     expect(next.allowance).toBe(450_000);
@@ -173,7 +171,6 @@ describe("새 달", () => {
       month: "2026-12",
       allowanceReceived: false,
       wageReceived: false,
-      shareReceived: false,
     });
     expect(next.subscriptions.map((s) => [s.amount, s.done])).toEqual([
       [10_000, false],
@@ -192,7 +189,7 @@ describe("새 달", () => {
       amount: -15_000,
       done: true,
       mixed: false,
-      balance: 1_409_999,
+      balance: 1_219_999,
     });
     expect(row([])).toMatchObject({ amount: 0, done: false, mixed: false });
   });

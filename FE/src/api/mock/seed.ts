@@ -197,7 +197,6 @@ export const seedLedger = (): Ledger => ({
         { id: "b1", name: "월세", amount: 300_000, done: false },
         { id: "b2", name: "관리비", amount: 80_001, done: false },
       ],
-      shareReceived: false,
       subscriptions: [
         { id: "s1", name: "음악", currency: "KRW", amount: 10_000, done: false },
         { id: "s2", name: "영상", currency: "KRW", amount: 5_000, done: true },
