@@ -264,3 +264,76 @@ it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", 
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]!.rowOrder.slice(0, 2)).toEqual(["i2", "wage"]);
 });
+
+it("올바르지 않은 값으로 끝내면 입력 중 반영된 앞부분을 고치기 전 값으로 되돌린다", async () => {
+  setup();
+  const input = await screen.findByLabelText("음악 금액");
+  fireEvent.focus(input);
+  for (const value of ["9", "9.", "9.9", "9.99"]) fireEvent.change(input, { target: { value } });
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  fireEvent.blur(input);
+  expect(input).toHaveValue("10,000");
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]!.subscriptions[0]!.amount).toBe(10_000);
+});
+
+it("다른 기기에서 고친 내용을 다시 받으면 화면에 반영한다", async () => {
+  const client = newClient();
+  setup(client);
+  await screen.findByLabelText("월급 처리");
+  const other = seedLedger();
+  other.months[0]!.balance = 777_000;
+  vi.mocked(api.ledger.get).mockResolvedValue(other);
+  await act(() => client.refetchQueries({ queryKey: ["ledger"] }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("현재 잔액", { selector: "input" })).toHaveValue("777,000"),
+  );
+  fireEvent.click(screen.getByLabelText("월급 처리"));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]).toMatchObject({ balance: 777_000, wageReceived: true });
+});
+
+it("저장 전에 시작한 조회가 저장 뒤에 끝나도 입력을 되돌리지 않는다", async () => {
+  const client = newClient();
+  setup(client);
+  const wage = await screen.findByLabelText("월급 처리");
+  let respond!: (ledger: Ledger) => void;
+  vi.mocked(api.ledger.get).mockReturnValue(new Promise((resolve) => (respond = resolve)));
+  act(() => void client.refetchQueries({ queryKey: ["ledger"] }));
+  fireEvent.click(wage);
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(client.getQueryData<Ledger>(["ledger"])!.months[0]!.wageReceived).toBe(true),
+  );
+  await act(async () => respond(seedLedger()));
+  expect(wage).toBeChecked();
+  expect(client.getQueryData<Ledger>(["ledger"])!.months[0]!.wageReceived).toBe(true);
+});
+
+it("환율을 다시 조회하는 동안에도 입력 중인 화면을 유지한다", async () => {
+  vi.mocked(api.ledger.exchangeRates).mockRejectedValue(new ApiError("환율 오류", "NETWORK"));
+  const client = newClient();
+  setup(client);
+  fireEvent.change(await screen.findByLabelText("음악 통화"), { target: { value: "USD" } });
+  await screen.findByRole("alert");
+  const input = screen.getByLabelText("식비 금액");
+  vi.mocked(api.ledger.exchangeRates).mockReturnValue(new Promise(() => {}));
+  act(() => void client.refetchQueries({ queryKey: ["exchange-rates"] }));
+  await waitFor(() => expect(client.isFetching({ queryKey: ["exchange-rates"] })).toBe(1));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(input).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("환율을 불러오지 못해");
+});
+
+it("삭제를 확인하는 중에 달을 바꾸면 바꾼 달은 다시 확인한다", async () => {
+  setup();
+  const first = seedLedger().months[0]!.month;
+  await screen.findByLabelText("달 선택");
+  fireEvent.click(screen.getByRole("button", { name: /만들기$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "이 달 삭제" }));
+  expect(screen.getByRole("button", { name: /삭제 확인$/ })).toBeInTheDocument();
+  // Safari처럼 blur 없이 달만 바꾼다.
+  fireEvent.change(screen.getByLabelText("달 선택"), { target: { value: first } });
+  fireEvent.click(screen.getByRole("button", { name: "이 달 삭제" }));
+  expect(screen.getByLabelText("달 선택").querySelectorAll("option")).toHaveLength(2);
+});

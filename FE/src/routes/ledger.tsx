@@ -17,7 +17,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { GripVertical, Plus, Settings, Trash2 } from "lucide-react";
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { selectClass } from "@/components/EventDialog";
 import { SaveStatus } from "@/components/SaveStatus";
@@ -100,20 +100,24 @@ function LedgerPage() {
     retry,
   } = useAutosave<Ledger>("ledger", loaded, saveLedger);
   // 월급을 근로장학 계획에서 가져온다.
-  const { data: work, isError: workFailed } = useQuery({
+  const { data: work, errorUpdateCount: workErrors } = useQuery({
     queryKey: ["work-plans"],
     queryFn: () => api.work.get(),
   });
   const plans = useMemo(() => work?.plans.map(normalizePlan), [work]);
   // 외화 구독을 원화로 바꾼다. 화면을 보고 있는 동안 1분마다 새로 받는다.
-  const { data: exchange, isError: ratesFailed } = useQuery({
+  const { data: exchange, errorUpdateCount: rateErrors } = useQuery({
     queryKey: ["exchange-rates"],
     queryFn: () => api.ledger.exchangeRates(),
     refetchInterval: 60_000,
   });
+  // 받은 값이 없으면 다시 조회할 때마다 isError가 풀리므로, 한 번이라도 실패했는지로 판단한다.
+  const workFailed = !work && workErrors > 0;
+  const ratesFailed = !exchange && rateErrors > 0;
   const context: LedgerContext = { plans: plans ?? [], rates: exchange?.rates };
   const [selected, setSelected] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // 삭제를 확인 중인 달. Safari는 버튼을 눌러도 포커스하지 않아 onBlur만으로는 풀리지 않는다.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const current = todayKey().slice(0, 7);
   const months = draft?.months ?? [];
@@ -150,16 +154,18 @@ function LedgerPage() {
                 ))}
               </select>
               <Button
-                variant={confirmDelete ? "destructive" : "outline"}
-                onBlur={() => setConfirmDelete(false)}
+                variant={confirmDelete === month.month ? "destructive" : "outline"}
+                onBlur={() => setConfirmDelete(null)}
                 onClick={() => {
-                  if (!confirmDelete) return setConfirmDelete(true);
+                  if (confirmDelete !== month.month) return setConfirmDelete(month.month);
                   change({ ...draft!, months: months.filter((m) => m.month !== month.month) });
                   setSelected(null);
-                  setConfirmDelete(false);
+                  setConfirmDelete(null);
                 }}
               >
-                {confirmDelete ? `${monthLabel(month.month)} 삭제 확인` : "이 달 삭제"}
+                {confirmDelete === month.month
+                  ? `${monthLabel(month.month)} 삭제 확인`
+                  : "이 달 삭제"}
               </Button>
             </>
           )}
@@ -310,6 +316,7 @@ function MonthView({
             label="현재 잔액"
             value={month.balance}
             valid={isBalance}
+            signed
             onChange={(balance) => set({ balance })}
             className="mt-1 px-2 font-bold xl:text-lg"
           />
@@ -886,12 +893,13 @@ function DeleteButton({ label, onClick }: { label: string; onClick(): void }) {
   );
 }
 
-/** 평소에는 쉼표를 넣어 보여 주고 고치는 동안만 입력한 글자를 그대로 둔다. 올바르지 않은 값은 반영하지 않는다. */
+/** 평소에는 쉼표를 넣어 보여 주고 고치는 동안만 입력한 글자를 그대로 둔다. 올바르지 않은 값으로 끝내면 고치기 전 값으로 되돌린다. */
 function NumberInput({
   label,
   value,
   valid,
   decimal,
+  signed,
   onChange,
   className,
 }: {
@@ -899,20 +907,30 @@ function NumberInput({
   value: number;
   valid(value: number): boolean;
   decimal?: boolean;
+  signed?: boolean;
   onChange(value: number): void;
   className?: string;
 }) {
   const [text, setText] = useState<string | null>(null);
+  const before = useRef(value);
   const parse = (t: string) => Number(t.replace(/[\s,₩원]/g, ""));
   const invalid = text !== null && !valid(parse(text));
   return (
     <Input
-      inputMode={decimal ? "decimal" : "numeric"}
+      // iPhone의 숫자 키패드에는 빼기 기호가 없다.
+      inputMode={signed ? "text" : decimal ? "decimal" : "numeric"}
       aria-label={label}
       aria-invalid={invalid || undefined}
       value={text ?? value.toLocaleString("ko-KR")}
-      onFocus={() => setText(value ? String(value) : "")}
-      onBlur={() => setText(null)}
+      onFocus={() => {
+        before.current = value;
+        setText(value ? String(value) : "");
+      }}
+      onBlur={() => {
+        // 입력하는 동안 앞부분(9.99의 9)이 이미 반영됐을 수 있다.
+        if (invalid && value !== before.current) onChange(before.current);
+        setText(null);
+      }}
       onChange={(e) => {
         setText(e.target.value);
         const next = parse(e.target.value);

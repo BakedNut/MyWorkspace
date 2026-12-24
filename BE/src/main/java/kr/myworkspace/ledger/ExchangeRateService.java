@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
 import kr.myworkspace.common.error.ApiException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,17 +53,24 @@ public class ExchangeRateService {
     return Instant.now();
   }
 
-  String download() throws IOException, InterruptedException {
-    var response =
-        http.send(
-            HttpRequest.newBuilder(
-                    URI.create("https://api.coinbase.com/v2/exchange-rates?currency=KRW"))
-                .timeout(Duration.ofSeconds(5))
-                .GET()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
-    return response.body();
+  String download() throws Exception {
+    return fetch(
+        URI.create("https://api.coinbase.com/v2/exchange-rates?currency=KRW"),
+        Duration.ofSeconds(5));
+  }
+
+  /** HttpRequest.timeout은 응답 헤더까지만 적용되므로 본문까지 포함해 기다리는 시간을 제한한다. */
+  String fetch(URI uri, Duration limit) throws Exception {
+    var pending =
+        http.sendAsync(
+            HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
+    try {
+      var response = pending.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+      if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
+      return response.body();
+    } finally {
+      pending.cancel(true);
+    }
   }
 
   /** 응답은 1원의 외화 금액이라 뒤집는다. 통화가 하나라도 없거나 0 이하면 실패로 본다. */

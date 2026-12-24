@@ -38,7 +38,7 @@ function queueSave<T>(session: Session, save: (input: T) => Promise<unknown>, in
 
 /**
  * 문서 하나를 초안으로 고치고 0.6초 뒤 통째로 저장한다. 저장이 끝나면 쿼리 캐시 [key]를 바꾼다.
- * loaded는 서버에서 받은 첫 값이고, save는 렌더마다 바뀌지 않는 함수여야 한다.
+ * loaded는 서버에서 받은 값이다. 저장할 초안이 없으면 다시 받은 값(다른 기기에서 고친 내용)으로 초안을 바꾼다. save는 렌더마다 바뀌지 않는 함수여야 한다.
  */
 export function useAutosave<T extends object>(
   key: string,
@@ -54,7 +54,7 @@ export function useAutosave<T extends object>(
   const unsaved = useRef<T | null>(null);
 
   useEffect(() => {
-    if (draft) return;
+    if (unsaved.current) return;
     const session = saveSession(qc, key);
     const left = session.left as T | null;
     if (left) {
@@ -66,7 +66,7 @@ export function useAutosave<T extends object>(
       setDraft(left);
       setState("dirty");
     } else if (loaded) setDraft(loaded);
-  }, [loaded, draft, qc, key]);
+  }, [loaded, qc, key]);
 
   const change = (next: T) => {
     version.current += 1;
@@ -84,6 +84,8 @@ export function useAutosave<T extends object>(
       setState("saving");
       try {
         await queueSave(saveSession(qc, key), save, draft);
+        // 저장 전에 시작한 조회가 늦게 끝나 옛 값으로 되돌리지 않게 한다.
+        await qc.cancelQueries({ queryKey: [key] });
         // 그사이 고친 초안이 있으면 캐시를 옛 초안으로 덮지 않는다.
         if (saving === version.current) {
           unsaved.current = null;
@@ -108,7 +110,8 @@ export function useAutosave<T extends object>(
       session.left = pending;
       window.addEventListener("beforeunload", session.warn);
       queueSave(session, save, pending)
-        .then(() => {
+        .then(async () => {
+          await qc.cancelQueries({ queryKey: [key] });
           qc.setQueryData([key], pending);
           if (session.left !== pending) return;
           session.left = null;

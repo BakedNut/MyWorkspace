@@ -57,6 +57,31 @@ describe("ledgerSummary", () => {
   });
 });
 
+it("처리한 따로 둔 돈도 제외 잔액에서 빼 새 달에 두 번 더하지 않는다", () => {
+  const items = [
+    { id: "a", name: "외화", kind: "asset" as const, amount: 100_000, done: true },
+    { id: "b", name: "저금", kind: "asset" as const, amount: 50_000, done: false },
+  ];
+  const prev = month({
+    balance: 1_000_000,
+    items,
+    bills: [],
+    subscriptions: [],
+    wageReceived: true,
+    allowanceReceived: true,
+  });
+  expect(ledgerSummary(prev, NONE)).toMatchObject({
+    expected: 1_050_000,
+    assets: 150_000,
+    withoutAssets: 900_000,
+  });
+  const next = newLedgerMonth("2026-12", prev, NONE, DEFAULTS);
+  expect(next.balance).toBe(900_000);
+  expect(
+    ledgerSummary({ ...next, wageReceived: true, allowanceReceived: true }, NONE).expected,
+  ).toBe(1_050_000);
+});
+
 describe("기본 월세", () => {
   const bills = (prev: LedgerMonth | undefined, defaultRent: number) =>
     newLedgerMonth("2026-12", prev, NONE, { ...DEFAULTS, defaultRent }).bills.map((b) => [

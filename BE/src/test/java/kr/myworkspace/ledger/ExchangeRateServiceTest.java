@@ -1,9 +1,18 @@
 package kr.myworkspace.ledger;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import kr.myworkspace.common.error.ApiException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -63,5 +72,32 @@ class ExchangeRateServiceTest {
     service.body = BODY.replace("\"INR\"", "\"XXX\"");
     service.now = service.now.plusSeconds(60);
     assertThat(service.get()).isSameAs(good);
+  }
+
+  @Test
+  void stopsWaitingWhenResponseBodyStalls() throws Exception {
+    try (var server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+      var stalled =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  var socket = server.accept();
+                  socket.getInputStream().read(new byte[4096]);
+                  socket
+                      .getOutputStream()
+                      .write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{".getBytes());
+                  return socket;
+                } catch (IOException e) {
+                  throw new UncheckedIOException(e);
+                }
+              });
+      var uri = URI.create("http://127.0.0.1:" + server.getLocalPort());
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(5),
+          () ->
+              assertThatThrownBy(() -> new Fake().fetch(uri, Duration.ofMillis(500)))
+                  .isInstanceOf(TimeoutException.class));
+      stalled.get(1, TimeUnit.SECONDS).close();
+    }
   }
 }

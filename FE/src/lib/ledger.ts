@@ -142,7 +142,6 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
   let balance = m.balance;
   let income = 0;
   let expense = 0;
-  let assets = 0;
   const position = new Map(m.rowOrder.map((id, i) => [id, i]));
   const at = (row: { id: string }) => position.get(row.id) ?? position.size;
   const rows = unordered
@@ -150,13 +149,15 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
     .map((row): LedgerRow => {
       if (!row.done) {
         balance += row.amount;
-        if (row.item?.kind === "asset") assets += row.amount;
-        else if (row.amount > 0) income += row.amount;
+        if (row.item?.kind === "asset") return { ...row, balance };
+        if (row.amount > 0) income += row.amount;
         else expense -= row.amount;
       }
       return { ...row, balance };
     });
 
+  // 처리한 따로 둔 돈은 현재 잔액에 들어 있으므로, 뺄 때는 처리 여부와 관계없이 모두 뺀다.
+  const assets = total(m.items.filter((i) => i.kind === "asset").map((i) => i.amount));
   return {
     rows,
     wage,
