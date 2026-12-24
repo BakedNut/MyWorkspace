@@ -238,3 +238,45 @@ export interface WorkPlan {
 export interface WorkPlans {
   plans: WorkPlan[];
 }
+
+// ---------- /api/ledger ----------
+export interface LedgerEntry {
+  id: string;
+  name: string;
+  amount: number; // 원, 0 이상
+  done: boolean; // 이미 현재 잔액에 반영됨
+}
+export type LedgerCurrency = "KRW" | "JPY" | "USD" | "INR" | "ARS";
+export interface LedgerSubscription extends LedgerEntry {
+  currency: LedgerCurrency; // amount의 통화
+}
+/** 외화 1단위의 원화 금액. */
+export interface ExchangeRates {
+  updatedAt: string; // ISO
+  rates: Record<Exclude<LedgerCurrency, "KRW">, number>;
+}
+export type LedgerKind = "income" | "expense" | "asset";
+export interface LedgerItem extends LedgerEntry {
+  kind: LedgerKind;
+}
+/** 월급을 지난달·이번 달 근로장학 계획에서 가져오거나 직접 입력한다. */
+export type LedgerWageSource = "previous" | "current" | "manual";
+export interface LedgerMonth {
+  month: string; // YYYY-MM
+  balance: number; // 현재 잔액
+  wageSource: LedgerWageSource;
+  hourlyWage: number; // 직접 입력일 때만 쓴다
+  workHours: number;
+  wageReceived: boolean;
+  allowance: number; // 용돈
+  allowanceReceived: boolean;
+  bills: LedgerEntry[]; // 월세·공과금
+  subscriptions: LedgerSubscription[];
+  items: LedgerItem[];
+  rowOrder: string[]; // 계산 표에서 옮긴 행 순서. 없는 행은 기본 순서로 뒤에 둔다
+}
+export interface Ledger {
+  defaultAllowance: number; // 새 달에 넣는 용돈
+  defaultRent: number; // 새 달에 넣는 월세. 0이면 앞 달 금액을 이어받는다
+  months: LedgerMonth[]; // 오래된 달부터
+}

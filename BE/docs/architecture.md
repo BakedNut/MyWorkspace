@@ -47,6 +47,10 @@ kr.myworkspace
 │   ├── WorkPlanController.java
 │   ├── WorkPlanService.java          # 기간·날짜·30분 단위 검증과 문서 저장
 │   └── WorkPlans.java
+├── ledger/                           # 달별 예상 잔액 가계부
+│   ├── LedgerController.java
+│   ├── LedgerService.java            # 달 순서·중복·시간 검증과 문서 저장
+│   └── Ledger.java
 ├── settings/                         # 사이트 공통 설정
 │   ├── SiteSettingsController.java
 │   └── SiteName.java

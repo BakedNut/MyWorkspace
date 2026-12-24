@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/api";
 import { seedWorkPlan } from "@/api/mock/seed";
@@ -293,4 +293,31 @@ it("떠날 때 저장에 실패하면 돌아왔을 때 그 입력으로 다시 �
   expect(await screen.findByLabelText("12월 1일 근로 시간")).toHaveValue(3);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(lastSaved().hours["2026-12-01"]).toBe(3);
+});
+
+it("설정 창을 연 계획이 다른 기기에서 지워지면 다른 계획을 고치지 않도록 창을 닫는다", async () => {
+  const [a, b] = [seedWorkPlan(), { ...seedWorkPlan(), id: "plan-b", name: "B" }];
+  vi.mocked(api.work.get).mockResolvedValue({ plans: [a, b] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setup(client);
+  fireEvent.change(await screen.findByLabelText("계획 선택"), { target: { value: "plan-b" } });
+  fireEvent.click(screen.getByRole("button", { name: "계획 설정" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  vi.mocked(api.work.get).mockResolvedValue({ plans: [a] });
+  await act(() => client.refetchQueries({ queryKey: ["work-plans"], exact: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("자동 저장이 진행 중인 공휴일 조회를 취소하지 않는다", async () => {
+  let respond!: (events: []) => void;
+  vi.mocked(api.calendar.listEvents).mockReturnValue(new Promise((resolve) => (respond = resolve)));
+  setup();
+  const cell = await screen.findByRole("spinbutton", { name: "12월 1일 근로 시간" });
+  fireEvent.change(cell, { target: { value: "7" } });
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByText("저장 중…")).not.toBeInTheDocument());
+  await act(async () => respond([]));
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: /기본 시간 채우기/ })[0]).toBeEnabled(),
+  );
 });
