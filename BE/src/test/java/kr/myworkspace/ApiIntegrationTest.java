@@ -495,6 +495,60 @@ class ApiIntegrationTest {
   }
 
   @Test
+  void ledgerPersistsAndRejectsInvalidMonthsWithoutChangingSavedLedger() throws Exception {
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"months\":[]}"));
+    String month =
+        "{\"month\":\"%s\",\"balance\":-5000,\"wageSource\":\"previous\",\"hourlyWage\":10320,\"workHours\":40.5,"
+            + "\"wageReceived\":false,\"shareReceived\":true,"
+            + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
+            + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"amount\":0,\"done\":false}],"
+            + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
+            + "\"done\":false}]}";
+    String november = month.formatted("2026-11");
+    String december = month.formatted("2026-12");
+    String valid = "{\"months\":[" + november + "," + december + "]}";
+    mvc.perform(
+            put("/api/ledger")
+                .header(SecurityConfig.CLIENT_HEADER, LAN)
+                .with(csrf())
+                .contentType("application/json")
+                .content(valid))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json(valid));
+    String saved = docs.findRaw("ledger").orElseThrow();
+    for (String invalid :
+        List.of(
+            "{\"months\":[" + december + "," + november + "]}",
+            "{\"months\":[" + november + "," + november + "]}",
+            valid.replace("\"2026-11\"", "\"2026-13\""),
+            valid.replace("40.5", "40.2"),
+            valid.replace("40.5", "745"),
+            valid.replace("10320", "0"),
+            valid.replace("-5000", "-1000000000001"),
+            valid.replace("\"amount\":300000", "\"amount\":-1"),
+            valid.replace("\"id\":\"s\"", "\"id\":\"b\""),
+            valid.replace("\"expense\"", "\"loan\""),
+            valid.replace("\"previous\"", "\"next\""),
+            valid.replace("식비", "가".repeat(41)),
+            valid.replace("\"bills\":[", "\"bills\":[null,"))) {
+      mvc.perform(
+              put("/api/ledger")
+                  .header(SecurityConfig.CLIENT_HEADER, LAN)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(invalid))
+          .andExpect(status().isBadRequest());
+    }
+    assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
+  }
+
+  @Test
   void retiredLegacyImportIsUnavailable() throws Exception {
     mvc.perform(
             post("/api/import/legacy")

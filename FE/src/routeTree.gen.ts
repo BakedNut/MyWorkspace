@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CalendarRouteImport } from './routes/calendar'
+import { Route as LedgerRouteImport } from './routes/ledger'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ServerRouteImport } from './routes/server'
 import { Route as ShortcutsRouteImport } from './routes/shortcuts'
@@ -25,6 +26,11 @@ const IndexRoute = IndexRouteImport.update({
 const CalendarRoute = CalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LedgerRoute = LedgerRouteImport.update({
+  id: '/ledger',
+  path: '/ledger',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -56,6 +62,7 @@ const WorkRoute = WorkRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/calendar': typeof CalendarRoute
+  '/ledger': typeof LedgerRoute
   '/login': typeof LoginRoute
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
@@ -65,6 +72,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/calendar': typeof CalendarRoute
+  '/ledger': typeof LedgerRoute
   '/login': typeof LoginRoute
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
@@ -75,6 +83,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/calendar': typeof CalendarRoute
+  '/ledger': typeof LedgerRoute
   '/login': typeof LoginRoute
   '/server': typeof ServerRoute
   '/shortcuts': typeof ShortcutsRoute
@@ -84,13 +93,29 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol' | '/work'
+    | '/'
+    | '/calendar'
+    | '/ledger'
+    | '/login'
+    | '/server'
+    | '/shortcuts'
+    | '/wol'
+    | '/work'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/calendar' | '/login' | '/server' | '/shortcuts' | '/wol' | '/work'
+  to:
+    | '/'
+    | '/calendar'
+    | '/ledger'
+    | '/login'
+    | '/server'
+    | '/shortcuts'
+    | '/wol'
+    | '/work'
   id:
     | '__root__'
     | '/'
     | '/calendar'
+    | '/ledger'
     | '/login'
     | '/server'
     | '/shortcuts'
@@ -101,6 +126,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CalendarRoute: typeof CalendarRoute
+  LedgerRoute: typeof LedgerRoute
   LoginRoute: typeof LoginRoute
   ServerRoute: typeof ServerRoute
   ShortcutsRoute: typeof ShortcutsRoute
@@ -122,6 +148,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/calendar'
       preLoaderRoute: typeof CalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ledger': {
+      id: '/ledger'
+      path: '/ledger'
+      fullPath: '/ledger'
+      preLoaderRoute: typeof LedgerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -165,6 +198,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CalendarRoute: CalendarRoute,
+  LedgerRoute: LedgerRoute,
   LoginRoute: LoginRoute,
   ServerRoute: ServerRoute,
   ShortcutsRoute: ShortcutsRoute,

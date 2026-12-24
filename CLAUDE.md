@@ -1,13 +1,13 @@
 # MyWorkspace 개발 인수인계
 
-MyWorkspace는 개인 일정·학교 시간표·사이트 바로가기·근로장학 계획·Proxmox 상태·PC 깨우기를 한곳에서 관리하는 개인 웹앱이다. GitHub 저장소는 `BakedNut/MyWorkspace`다. 작업을 시작할 때 [AGENTS.md](AGENTS.md)와 현재 브랜치를 확인하고, 아래 이력은 과거 변경의 배경을 파악하는 데 사용한다.
+MyWorkspace는 개인 일정·학교 시간표·사이트 바로가기·근로장학 계획·가계부·Proxmox 상태·PC 깨우기를 한곳에서 관리하는 개인 웹앱이다. GitHub 저장소는 `BakedNut/MyWorkspace`다. 작업을 시작할 때 [AGENTS.md](AGENTS.md)와 현재 브랜치를 확인하고, 아래 이력은 과거 변경의 배경을 파악하는 데 사용한다.
 
 ## 코드에서 시작할 곳
 
 | 영역 | 경로와 역할 |
 | --- | --- |
 | 프론트엔드 | `FE/src/routes/`는 페이지, `FE/src/components/`는 공통 UI와 모달, `FE/src/api/`는 REST·목업 클라이언트, `FE/src/lib/`는 화면 로직과 유틸리티 |
-| 백엔드 | `BE/src/main/java/kr/myworkspace/` 아래 `auth`, `calendar`, `shortcuts`, `server`, `wol`, `work`, `settings`, `common`에서 기능별로 관리 |
+| 백엔드 | `BE/src/main/java/kr/myworkspace/` 아래 `auth`, `calendar`, `shortcuts`, `server`, `wol`, `work`, `ledger`, `settings`, `common`에서 기능별로 관리 |
 | DB | `BE/src/main/resources/db/migration/`의 Flyway 스크립트로 스키마 관리. 기존 설치의 변경에는 다음 버전의 마이그레이션을 추가 |
 | 운영 | `BE/deploy/`는 LXC 배포·테스트 배포·백업, `FE/deploy/nginx.conf`는 운영 웹·API 전달 설정 |
 | 검증 | `.github/workflows/be.yml`, `.github/workflows/fe.yml` 및 [브라우저 검증 기록](FE/design-qa.md) |

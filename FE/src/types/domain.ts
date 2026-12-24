@@ -238,3 +238,32 @@ export interface WorkPlan {
 export interface WorkPlans {
   plans: WorkPlan[];
 }
+
+// ---------- /api/ledger ----------
+export interface LedgerEntry {
+  id: string;
+  name: string;
+  amount: number; // 원, 0 이상
+  done: boolean; // 이미 현재 잔액에 반영됨
+}
+export type LedgerKind = "income" | "expense" | "asset";
+export interface LedgerItem extends LedgerEntry {
+  kind: LedgerKind;
+}
+/** 월급을 지난달·이번 달 근로장학 계획에서 가져오거나 직접 입력한다. */
+export type LedgerWageSource = "previous" | "current" | "manual";
+export interface LedgerMonth {
+  month: string; // YYYY-MM
+  balance: number; // 현재 잔액
+  wageSource: LedgerWageSource;
+  hourlyWage: number; // 직접 입력일 때만 쓴다
+  workHours: number;
+  wageReceived: boolean;
+  bills: LedgerEntry[]; // 형과 반씩 내는 월세·공과금
+  shareReceived: boolean; // 형에게 절반을 받았는지
+  subscriptions: LedgerEntry[];
+  items: LedgerItem[];
+}
+export interface Ledger {
+  months: LedgerMonth[]; // 오래된 달부터
+}

@@ -1,6 +1,7 @@
 import type {
   CalendarEvent,
   CalendarInfo,
+  Ledger,
   ServerStatus,
   Timetable,
   WolDevice,
@@ -178,6 +179,34 @@ export const seedWorkPlan = (): WorkPlan => {
     ),
   };
 };
+
+// 실제 가계부가 아닌 지어낸 금액이다.
+export const seedLedger = (): Ledger => ({
+  months: [
+    {
+      month: todayKey().slice(0, 7),
+      balance: 1_000_000,
+      wageSource: "manual",
+      hourlyWage: 10_000,
+      workHours: 40,
+      wageReceived: false,
+      bills: [
+        { id: "b1", name: "월세", amount: 300_000, done: false },
+        { id: "b2", name: "관리비", amount: 80_001, done: false },
+      ],
+      shareReceived: false,
+      subscriptions: [
+        { id: "s1", name: "음악", amount: 10_000, done: false },
+        { id: "s2", name: "영상", amount: 5_000, done: true },
+      ],
+      items: [
+        { id: "i1", name: "용돈", kind: "income", amount: 200_000, done: false },
+        { id: "i2", name: "식비", kind: "expense", amount: 150_000, done: false },
+        { id: "i3", name: "외화", kind: "asset", amount: 100_000, done: false },
+      ],
+    },
+  ],
+});
 
 export const seedWolDevices = (): WolDevice[] => [
   { id: "my-pc", name: "내 PC", mac: null },

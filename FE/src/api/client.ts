@@ -6,6 +6,7 @@ import type {
   CalendarVisibility,
   DateKey,
   EventInput,
+  Ledger,
   ICloudStatus,
   ICloudDiscovery,
   ServerStatus,
@@ -37,6 +38,7 @@ import type {
  *   server    -> /api/server
  *   wol       -> /api/wol/devices
  *   work      -> /api/work-plans
+ *   ledger    -> /api/ledger
  *
  * `restApi` implements the live service; `mockApi` is for previews and unit tests.
  */
@@ -96,6 +98,10 @@ export interface ApiClient {
   work: {
     get(): Promise<WorkPlans>;
     save(input: WorkPlans): Promise<WorkPlans>;
+  };
+  ledger: {
+    get(): Promise<Ledger>;
+    save(input: Ledger): Promise<Ledger>;
   };
 }
 

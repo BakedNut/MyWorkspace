@@ -8,6 +8,7 @@ import type {
   EventInput,
   Timetable,
   TodayItem,
+  Ledger,
   WolDevice,
   WolDeviceId,
   WorkPlans,
@@ -15,6 +16,7 @@ import type {
 import { expandTimetable, isValidTimeRange } from "@/lib/schedule";
 import { validateTimetable } from "@/lib/timetable";
 import { cooldownRemaining, normalizeMac, normalizeWolList } from "@/lib/wol";
+import { validateLedger } from "@/lib/ledger";
 import { validatePlans } from "@/lib/work-plan";
 import { delay, load, remove, save } from "./storage";
 import { sampleServerHistory } from "./server-history";
@@ -22,6 +24,7 @@ import {
   sampleServerStatus,
   seedCalendars,
   seedEvents,
+  seedLedger,
   seedTimetable,
   seedWolDevices,
   seedWorkPlan,
@@ -285,6 +288,22 @@ export const mockApi: ApiClient = {
         state: "connected",
         lastSyncedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
       };
+    },
+  },
+
+  ledger: {
+    async get() {
+      await delay(100);
+      return structuredClone(load<Ledger>("ledger", seedLedger));
+    },
+    async save(input) {
+      await delay(200);
+      const issue = validateLedger(input);
+      if (issue) throw new ApiError(issue, "VALIDATION");
+      if (controls().simulateSaveFailure)
+        throw new ApiError("가계부를 저장하지 못했습니다. (실패 시뮬레이션)", "NETWORK");
+      save("ledger", structuredClone(input));
+      return input;
     },
   },
 
