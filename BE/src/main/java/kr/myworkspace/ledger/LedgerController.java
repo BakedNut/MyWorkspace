@@ -11,14 +11,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/ledger")
 class LedgerController {
   final LedgerService service;
+  final ExchangeRateService rates;
 
-  LedgerController(LedgerService service) {
+  LedgerController(LedgerService service, ExchangeRateService rates) {
     this.service = service;
+    this.rates = rates;
   }
 
   @GetMapping
   Ledger get() {
     return service.read();
+  }
+
+  @GetMapping("/exchange-rates")
+  ExchangeRateService.ExchangeRates exchangeRates() {
+    return rates.get();
   }
 
   @PutMapping

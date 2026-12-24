@@ -31,11 +31,16 @@ public class LedgerService {
       ApiException.require(
           hours >= 0 && hours <= 744 && hours * 2 == Math.rint(hours * 2),
           "근로 시간은 0~744시간, 30분 단위로 입력하세요.");
+      ApiException.require(
+          month.subscriptions().stream()
+              .filter(s -> s.currency().equals("KRW") || s.currency().equals("JPY"))
+              .allMatch(s -> s.amount().stripTrailingZeros().scale() <= 0),
+          "원과 엔 금액은 정수로 입력하세요.");
       Set<String> ids = new HashSet<>();
       ApiException.require(
           Stream.of(
                   month.bills().stream().map(Ledger.Entry::id),
-                  month.subscriptions().stream().map(Ledger.Entry::id),
+                  month.subscriptions().stream().map(Ledger.Subscription::id),
                   month.items().stream().map(Ledger.Item::id))
               .flatMap(s -> s)
               .allMatch(ids::add),

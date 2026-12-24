@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { seedLedger, seedWorkPlan } from "@/api/mock/seed";
-import type { LedgerMonth } from "@/types/domain";
+import type { LedgerCurrency, LedgerMonth } from "@/types/domain";
 import {
+  isCurrencyAmount,
   ledgerSummary,
   ledgerWage,
+  needsRates,
   newLedgerMonth,
   nextLedgerMonth,
+  normalizeLedger,
+  roundCurrency,
   validateLedger,
+  type LedgerContext,
 } from "./ledger";
 
 const month = (patch: Partial<LedgerMonth> = {}): LedgerMonth => ({
@@ -15,24 +20,28 @@ const month = (patch: Partial<LedgerMonth> = {}): LedgerMonth => ({
   ...patch,
 });
 
+const NONE: LedgerContext = { plans: [], rates: undefined };
+const RATES = { JPY: 9.1, USD: 1_400.5, INR: 16, ARS: 1 };
+
 describe("ledgerSummary", () => {
   it("현재 잔액에서 처리하지 않은 행을 차례로 더하고 뺀다", () => {
-    const s = ledgerSummary(month(), []);
+    const s = ledgerSummary(month(), NONE);
     expect(s.rows.map((r) => [r.name, r.amount, r.balance])).toEqual([
       ["월급", 400_000, 1_400_000],
-      ["월세·공과금", -380_001, 1_019_999],
-      ["형에게 받을 돈", 190_000, 1_209_999],
-      ["구독", -10_000, 1_199_999],
-      ["용돈", 200_000, 1_399_999],
-      ["식비", -150_000, 1_249_999],
-      ["외화", 100_000, 1_349_999],
+      ["용돈", 200_000, 1_600_000],
+      ["월세·공과금", -380_001, 1_219_999],
+      ["형에게 받을 돈", 190_000, 1_409_999],
+      ["구독", -10_000, 1_399_999],
+      ["중고 판매", 30_000, 1_429_999],
+      ["식비", -150_000, 1_279_999],
+      ["외화", 100_000, 1_379_999],
     ]);
     expect(s).toMatchObject({
-      income: 790_000,
+      income: 820_000,
       expense: 540_001,
       assets: 100_000,
-      expected: 1_349_999,
-      withoutAssets: 1_249_999,
+      expected: 1_379_999,
+      withoutAssets: 1_279_999,
       subscriptionsTotal: 15_000,
     });
   });
@@ -44,9 +53,60 @@ describe("ledgerSummary", () => {
       wageReceived: true,
       bills: base.bills.map((b) => ({ ...b, done: true })),
     };
-    expect(ledgerSummary(paid, [])).toMatchObject({ share: 190_000, expected: 1_330_000 });
-    expect(ledgerSummary({ ...paid, shareReceived: true }, []).expected).toBe(1_140_000);
+    expect(ledgerSummary(paid, NONE)).toMatchObject({ share: 190_000, expected: 1_360_000 });
+    expect(ledgerSummary({ ...paid, shareReceived: true }, NONE).expected).toBe(1_170_000);
   });
+});
+
+describe("구독 통화", () => {
+  const sub = (currency: LedgerCurrency, amount: number) => ({
+    id: currency,
+    name: currency,
+    currency,
+    amount,
+    done: false,
+  });
+
+  it("외화를 환율로 바꿔 원 단위로 반올림해 더한다", () => {
+    const m = month({
+      subscriptions: [
+        sub("KRW", 5_000),
+        sub("JPY", 980), // 8,918
+        sub("USD", 9.99), // 13,990.995
+        sub("INR", 149.5), // 2,392
+        sub("ARS", 100.01), // 100.01
+      ],
+    });
+    const s = ledgerSummary(m, { plans: [], rates: RATES });
+    expect(s.subscriptionsTotal).toBe(5_000 + 8_918 + 13_991 + 2_392 + 100);
+    expect(s.rows.find((r) => r.id === "subscriptions")!.amount).toBe(-30_401);
+  });
+
+  it("아직 내지 않은 외화 구독이 있을 때만 환율이 필요하다", () => {
+    expect(needsRates(month())).toBe(false);
+    expect(needsRates(month({ subscriptions: [sub("USD", 20)] }))).toBe(true);
+    expect(needsRates(month({ subscriptions: [{ ...sub("USD", 20), done: true }] }))).toBe(false);
+  });
+
+  it("통화마다 허용하는 소수 자릿수가 다르다", () => {
+    expect(isCurrencyAmount(9.99, "USD")).toBe(true);
+    expect(isCurrencyAmount(9.999, "USD")).toBe(false);
+    expect(isCurrencyAmount(9.5, "JPY")).toBe(false);
+    expect(isCurrencyAmount(Number.NaN, "USD")).toBe(false);
+    expect(roundCurrency(9.99, "KRW")).toBe(10);
+  });
+});
+
+it("용돈·통화가 생기기 전에 저장한 가계부를 채운다", () => {
+  const { allowance: _a, allowanceReceived: _r, subscriptions, ...old } = month();
+  const stored = {
+    months: [{ ...old, subscriptions: subscriptions.map(({ currency: _c, ...s }) => s) }],
+  };
+  const ledger = normalizeLedger(stored);
+  expect(ledger.defaultAllowance).toBe(500_000);
+  expect(ledger.months[0]).toEqual(month({ allowance: 500_000 }));
+  expect(normalizeLedger(ledger)).toEqual(ledger);
+  expect(normalizeLedger({ months: [] })).toEqual({ defaultAllowance: 500_000, months: [] });
 });
 
 describe("근로장학 월급", () => {
@@ -85,15 +145,35 @@ describe("근로장학 월급", () => {
 describe("새 달", () => {
   it("항목과 금액을 이어받고 처리 표시를 지우며 따로 둔 돈을 뺀 예상 잔액으로 시작한다", () => {
     const prev = month({ wageReceived: true, shareReceived: true });
-    const next = newLedgerMonth("2026-12", prev, []);
-    expect(next.balance).toBe(ledgerSummary(prev, []).withoutAssets);
-    expect(next).toMatchObject({ month: "2026-12", wageReceived: false, shareReceived: false });
+    const next = newLedgerMonth("2026-12", prev, NONE, 450_000);
+    expect(next.balance).toBe(ledgerSummary(prev, NONE).withoutAssets);
+    expect(next.allowance).toBe(450_000);
+    expect(next).toMatchObject({
+      month: "2026-12",
+      allowanceReceived: false,
+      wageReceived: false,
+      shareReceived: false,
+    });
     expect(next.subscriptions.map((s) => [s.amount, s.done])).toEqual([
       [10_000, false],
       [5_000, false],
     ]);
     expect(prev.subscriptions[1]!.done).toBe(true);
-    expect(validateLedger({ months: [prev, next] })).toBeNull();
+    expect(validateLedger({ defaultAllowance: 0, months: [prev, next] })).toBeNull();
+  });
+
+  it("요금·구독 묶음은 일부만 처리하면 남은 금액, 모두 처리하면 전체 금액을 처리한 행으로 보여 준다", () => {
+    const [first, second] = month().subscriptions;
+    const row = (subscriptions: LedgerMonth["subscriptions"]) =>
+      ledgerSummary(month({ subscriptions }), NONE).rows.find((r) => r.id === "subscriptions")!;
+    expect(row([first!, second!])).toMatchObject({ amount: -10_000, done: false, mixed: true });
+    expect(row([{ ...first!, done: true }, second!])).toMatchObject({
+      amount: -15_000,
+      done: true,
+      mixed: false,
+      balance: 1_409_999,
+    });
+    expect(row([])).toMatchObject({ amount: 0, done: false, mixed: false });
   });
 
   it("마지막 달 다음을 만들되 비운 달은 건너뛴다", () => {
@@ -111,11 +191,15 @@ it("서버가 거부하는 값을 거부한다", () => {
     [month({ balance: 0.5 })],
     [month({ hourlyWage: 0 })],
     [month({ workHours: 1.2 })],
+    [month({ allowance: -1 })],
+    [month({ subscriptions: [{ ...entry, currency: "JPY", amount: 0.5 }] })],
+    [month({ subscriptions: [{ ...entry, currency: "USD", amount: 9.999 }] })],
+    [month({ subscriptions: [{ ...entry, currency: "EUR" as "USD" }] })],
     [month({ wageSource: "next" as "manual" })],
-    [month({ bills: [entry], subscriptions: [entry] })],
+    [month({ bills: [entry], subscriptions: [{ ...entry, currency: "KRW" }] })],
     [month({ bills: [{ ...entry, amount: -1 }] })],
     [month({ bills: [{ ...entry, name: "가".repeat(41) }] })],
     [month({ items: [{ ...entry, kind: "toString" as "asset" }] })],
   ])
-    expect(validateLedger({ months })).not.toBeNull();
+    expect(validateLedger({ defaultAllowance: 0, months })).not.toBeNull();
 });

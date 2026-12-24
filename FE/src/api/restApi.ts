@@ -78,6 +78,7 @@ export const restApi: ApiClient = {
   ledger: {
     get: () => request("/ledger"),
     save: (input) => request("/ledger", "PUT", input),
+    exchangeRates: () => request("/ledger/exchange-rates"),
   },
   site: {
     get: () => request("/site"),

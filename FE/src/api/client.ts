@@ -6,6 +6,7 @@ import type {
   CalendarVisibility,
   DateKey,
   EventInput,
+  ExchangeRates,
   Ledger,
   ICloudStatus,
   ICloudDiscovery,
@@ -102,6 +103,7 @@ export interface ApiClient {
   ledger: {
     get(): Promise<Ledger>;
     save(input: Ledger): Promise<Ledger>;
+    exchangeRates(): Promise<ExchangeRates>;
   };
 }
 

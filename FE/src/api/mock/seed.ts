@@ -182,6 +182,7 @@ export const seedWorkPlan = (): WorkPlan => {
 
 // 실제 가계부가 아닌 지어낸 금액이다.
 export const seedLedger = (): Ledger => ({
+  defaultAllowance: 500_000,
   months: [
     {
       month: todayKey().slice(0, 7),
@@ -190,17 +191,19 @@ export const seedLedger = (): Ledger => ({
       hourlyWage: 10_000,
       workHours: 40,
       wageReceived: false,
+      allowance: 200_000,
+      allowanceReceived: false,
       bills: [
         { id: "b1", name: "월세", amount: 300_000, done: false },
         { id: "b2", name: "관리비", amount: 80_001, done: false },
       ],
       shareReceived: false,
       subscriptions: [
-        { id: "s1", name: "음악", amount: 10_000, done: false },
-        { id: "s2", name: "영상", amount: 5_000, done: true },
+        { id: "s1", name: "음악", currency: "KRW", amount: 10_000, done: false },
+        { id: "s2", name: "영상", currency: "KRW", amount: 5_000, done: true },
       ],
       items: [
-        { id: "i1", name: "용돈", kind: "income", amount: 200_000, done: false },
+        { id: "i1", name: "중고 판매", kind: "income", amount: 30_000, done: false },
         { id: "i2", name: "식비", kind: "expense", amount: 150_000, done: false },
         { id: "i3", name: "외화", kind: "asset", amount: 100_000, done: false },
       ],

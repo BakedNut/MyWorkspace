@@ -8,8 +8,10 @@ import { SaveStatus } from "@/components/SaveStatus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  CURRENCIES,
   isAmount,
   isBalance,
+  isCurrencyAmount,
   isWage,
   isWorkHours,
   LEDGER_KINDS,
@@ -17,22 +19,29 @@ import {
   MAX_ENTRIES,
   MAX_ITEMS,
   MAX_MONTHS,
+  needsRates,
   newLedgerMonth,
   nextLedgerMonth,
+  normalizeLedger,
+  roundCurrency,
+  subscriptionWon,
   WAGE_SOURCES,
+  type LedgerContext,
 } from "@/lib/ledger";
-import { todayKey } from "@/lib/time";
+import { formatDateTime, todayKey } from "@/lib/time";
 import { useAutosave } from "@/lib/use-autosave";
 import { cn } from "@/lib/utils";
 import { normalizePlan } from "@/lib/work-plan";
 import type {
+  ExchangeRates,
   Ledger,
+  LedgerCurrency,
   LedgerEntry,
   LedgerItem,
   LedgerKind,
   LedgerMonth,
+  LedgerSubscription,
   LedgerWageSource,
-  WorkPlan,
 } from "@/types/domain";
 
 export const Route = createFileRoute("/ledger")({
@@ -58,19 +67,27 @@ function LedgerPage() {
     queryKey: ["ledger"],
     queryFn: () => api.ledger.get(),
   });
+  const loaded = useMemo(() => data && normalizeLedger(data), [data]);
   const {
     draft,
     change,
     state,
     error: saveError,
     retry,
-  } = useAutosave<Ledger>("ledger", data, saveLedger);
+  } = useAutosave<Ledger>("ledger", loaded, saveLedger);
   // 월급을 근로장학 계획에서 가져온다.
   const { data: work, isError: workFailed } = useQuery({
     queryKey: ["work-plans"],
     queryFn: () => api.work.get(),
   });
   const plans = useMemo(() => work?.plans.map(normalizePlan), [work]);
+  // 외화 구독을 원화로 바꾼다. 화면을 보고 있는 동안 1분마다 새로 받는다.
+  const { data: exchange, isError: ratesFailed } = useQuery({
+    queryKey: ["exchange-rates"],
+    queryFn: () => api.ledger.exchangeRates(),
+    refetchInterval: 60_000,
+  });
+  const context: LedgerContext = { plans: plans ?? [], rates: exchange?.rates };
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -82,11 +99,15 @@ function LedgerPage() {
     months.at(-1);
   const last = months.at(-1);
   const next = nextLedgerMonth(months, current);
-  // 앞 달 예상 잔액으로 시작하므로, 그 월급을 모르면 새 달을 만들지 않는다.
-  const canCarry = !last || last.wageSource === "manual" || !!plans;
+  const missingPlans = (m: LedgerMonth) => m.wageSource !== "manual" && !plans;
+  const missingRates = (m: LedgerMonth) => needsRates(m) && !exchange;
+  // 앞 달 예상 잔액으로 시작하므로, 그 월급이나 환율을 모르면 새 달을 만들지 않는다.
+  const canCarry = !last || (!missingPlans(last) && !missingRates(last));
+  const waiting =
+    !!month && ((missingPlans(month) && !workFailed) || (missingRates(month) && !ratesFailed));
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-8 md:px-10 md:py-12">
+    <div className="mx-auto max-w-5xl px-5 py-8 md:px-10 md:py-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold">가계부</h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -109,7 +130,7 @@ function LedgerPage() {
                 onBlur={() => setConfirmDelete(false)}
                 onClick={() => {
                   if (!confirmDelete) return setConfirmDelete(true);
-                  change({ months: months.filter((m) => m.month !== month.month) });
+                  change({ ...draft!, months: months.filter((m) => m.month !== month.month) });
                   setSelected(null);
                   setConfirmDelete(false);
                 }}
@@ -121,7 +142,11 @@ function LedgerPage() {
           <Button
             disabled={!draft || !canCarry || months.length >= MAX_MONTHS}
             onClick={() => {
-              change({ months: [...months, newLedgerMonth(next, last, plans ?? [])] });
+              if (!draft) return;
+              change({
+                ...draft,
+                months: [...months, newLedgerMonth(next, last, context, draft.defaultAllowance)],
+              });
               setSelected(next);
             }}
           >
@@ -131,13 +156,19 @@ function LedgerPage() {
       </div>
       <SaveStatus state={state} error={saveError} onRetry={retry} />
 
-      {month && workFailed && !plans && month.wageSource !== "manual" && (
+      {month && workFailed && missingPlans(month) && (
         <p role="alert" className="mt-1 text-sm text-destructive">
           근로장학 계획을 불러오지 못해 월급을 0원으로 계산했습니다. 잠시 후 새로고침하세요.
         </p>
       )}
 
-      {(isLoading || (month && !plans && !workFailed)) && (
+      {month && ratesFailed && missingRates(month) && (
+        <p role="alert" className="mt-1 text-sm text-destructive">
+          환율을 불러오지 못해 외화 구독을 0원으로 계산했습니다. 1분 뒤 다시 시도합니다.
+        </p>
+      )}
+
+      {(isLoading || waiting) && (
         <p className="mt-8 text-muted-foreground" role="status">
           불러오는 중…
         </p>
@@ -152,12 +183,17 @@ function LedgerPage() {
           달을 만들고 현재 잔액과 들어올 돈, 나갈 돈을 적으세요.
         </p>
       )}
-      {month && (plans || workFailed) && (
+      {draft && month && !waiting && (
         <MonthView
           key={month.month}
           month={month}
-          plans={plans ?? []}
-          onChange={(m) => change({ months: months.map((x) => (x.month === m.month ? m : x)) })}
+          context={context}
+          updatedAt={exchange?.updatedAt}
+          defaultAllowance={draft.defaultAllowance}
+          onDefaultAllowance={(defaultAllowance) => change({ ...draft, defaultAllowance })}
+          onChange={(m) =>
+            change({ ...draft, months: months.map((x) => (x.month === m.month ? m : x)) })
+          }
         />
       )}
     </div>
@@ -166,27 +202,50 @@ function LedgerPage() {
 
 function MonthView({
   month,
-  plans,
+  context,
+  updatedAt,
+  defaultAllowance,
+  onDefaultAllowance,
   onChange,
 }: {
   month: LedgerMonth;
-  plans: WorkPlan[];
+  context: LedgerContext;
+  updatedAt: string | undefined;
+  defaultAllowance: number;
+  onDefaultAllowance(value: number): void;
   onChange(month: LedgerMonth): void;
 }) {
-  const s = ledgerSummary(month, plans);
+  const s = ledgerSummary(month, context);
   const set = (patch: Partial<LedgerMonth>) => onChange({ ...month, ...patch });
   const setItem = (id: string, patch: Partial<LedgerItem>) =>
     set({ items: month.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) });
+  /** 항목이 아닌 행: 종류 표시와 한 번에 처리하기. 요금·구독은 아래 항목을 모두 바꾼다. */
+  const fixed: Record<string, { kind: LedgerKind; empty?: boolean; toggle(done: boolean): void }> =
+    {
+      wage: { kind: "income", toggle: (wageReceived) => set({ wageReceived }) },
+      allowance: { kind: "income", toggle: (allowanceReceived) => set({ allowanceReceived }) },
+      bills: {
+        kind: "expense",
+        empty: !month.bills.length,
+        toggle: (done) => set({ bills: month.bills.map((b) => ({ ...b, done })) }),
+      },
+      share: { kind: "income", toggle: (shareReceived) => set({ shareReceived }) },
+      subscriptions: {
+        kind: "expense",
+        empty: !month.subscriptions.length,
+        toggle: (done) => set({ subscriptions: month.subscriptions.map((x) => ({ ...x, done })) }),
+      },
+    };
   return (
     <>
-      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card label="현재 잔액">
           <NumberInput
             label="현재 잔액"
             value={month.balance}
             valid={isBalance}
             onChange={(balance) => set({ balance })}
-            className="mt-1 px-2 font-bold md:text-lg"
+            className="mt-1 px-2 font-bold xl:text-lg"
           />
         </Card>
         <Card label="들어올 돈">
@@ -216,18 +275,25 @@ function MonthView({
             <thead className="bg-secondary text-secondary-foreground">
               <tr>
                 <th className="w-11 py-2">처리</th>
-                <th className="px-1 py-2 text-left">내용</th>
-                <th className="w-28 px-1 py-2 text-right md:w-40">
-                  금액<span className="block text-xs font-normal md:hidden">예상 잔액</span>
+                <th className="px-1 py-2 text-left">
+                  <span className="flex gap-1">
+                    <span className="flex-1">내용</span>
+                    <span className="hidden w-28 px-2 lg:block">종류</span>
+                  </span>
                 </th>
-                <th className="hidden w-40 px-1 py-2 text-right md:table-cell">예상 잔액</th>
+                <th className="w-28 px-1 py-2 text-right lg:w-36 xl:w-44">
+                  금액<span className="block text-xs font-normal lg:hidden">예상 잔액</span>
+                </th>
+                <th className="hidden w-36 xl:w-44 px-1 py-2 text-right lg:table-cell">
+                  예상 잔액
+                </th>
                 <th className="w-9">
                   <span className="sr-only">삭제</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {s.rows.map(({ id, name, amount, done, balance, item }) => (
+              {s.rows.map(({ id, name, amount, done, mixed, balance, item }) => (
                 <tr
                   key={id}
                   className={cn("border-t", done && "bg-muted/50 text-muted-foreground")}
@@ -239,23 +305,19 @@ function MonthView({
                         checked={done}
                         onChange={(v) => setItem(id, { done: v })}
                       />
-                    ) : id === "wage" ? (
+                    ) : (
                       <Check
-                        label="월급 처리"
+                        label={`${name} 처리`}
                         checked={done}
-                        onChange={(wageReceived) => set({ wageReceived })}
+                        mixed={mixed}
+                        disabled={fixed[id]!.empty}
+                        onChange={fixed[id]!.toggle}
                       />
-                    ) : id === "share" ? (
-                      <Check
-                        label="형에게 받을 돈 처리"
-                        checked={done}
-                        onChange={(shareReceived) => set({ shareReceived })}
-                      />
-                    ) : null}
+                    )}
                   </td>
                   <td className="px-1 py-1.5">
                     {item ? (
-                      <div className="flex flex-col gap-1 md:flex-row">
+                      <div className="flex flex-col gap-1 lg:flex-row">
                         <NameInput
                           label="항목 이름"
                           value={name}
@@ -263,7 +325,7 @@ function MonthView({
                         />
                         <select
                           aria-label={`${name || "항목"} 종류`}
-                          className={cn(selectClass, "h-8 px-1 md:w-32")}
+                          className={cn(selectClass, "h-8 px-1 lg:w-28")}
                           value={item.kind}
                           onChange={(e) => setItem(id, { kind: e.target.value as LedgerKind })}
                         >
@@ -275,7 +337,12 @@ function MonthView({
                         </select>
                       </div>
                     ) : (
-                      name
+                      <span className="flex gap-1">
+                        <span className="flex-1">{name}</span>
+                        <span className="hidden w-28 px-2 text-muted-foreground lg:block">
+                          {LEDGER_KINDS[fixed[id]!.kind]}
+                        </span>
+                      </span>
                     )}
                   </td>
                   <td className="px-1 py-1.5 text-right">
@@ -295,7 +362,7 @@ function MonthView({
                     {/* 좁은 화면은 이름 칸을 넓히려고 예상 잔액을 금액 아래에 둔다. */}
                     <span
                       className={cn(
-                        "mt-1 block pr-1 text-xs text-muted-foreground md:hidden",
+                        "mt-1 block pr-1 text-xs text-muted-foreground lg:hidden",
                         balance < 0 && "text-destructive",
                       )}
                     >
@@ -304,7 +371,7 @@ function MonthView({
                   </td>
                   <td
                     className={cn(
-                      "hidden px-1 text-right md:table-cell",
+                      "hidden px-1 text-right lg:table-cell",
                       balance < 0 && "text-destructive",
                     )}
                   >
@@ -341,8 +408,8 @@ function MonthView({
         </Button>
       </section>
 
-      <div className="mt-8 grid items-start gap-4 lg:grid-cols-3">
-        <Panel title="월급">
+      <div className="mt-8 grid gap-4 xl:grid-cols-[5fr_6fr_7.5fr]">
+        <Panel title="월급·용돈">
           <select
             aria-label="월급 계산 방식"
             className={cn(selectClass, "h-9")}
@@ -356,14 +423,14 @@ function MonthView({
             ))}
           </select>
           {s.wage.workMonth ? (
-            <p className="mt-3 text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {monthLabel(s.wage.workMonth)} 근무{" "}
               {s.wage.hours > 0
                 ? `${s.wage.hours.toLocaleString("ko-KR")}시간`
                 : "시간이 근로장학 계획에 없습니다."}
             </p>
           ) : (
-            <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-2 text-sm">
               <label className="space-y-1">
                 <span>시급 (원)</span>
                 <NumberInput
@@ -385,7 +452,33 @@ function MonthView({
               </label>
             </div>
           )}
-          <Totals rows={[["월급", s.wage.pay]]} />
+          <div className="grid grid-cols-2 gap-2 text-sm">
+            <label className="space-y-1">
+              <span>이번 달 용돈</span>
+              <NumberInput
+                label="이번 달 용돈"
+                value={month.allowance}
+                valid={isAmount}
+                onChange={(allowance) => set({ allowance })}
+              />
+            </label>
+            <label className="space-y-1">
+              <span>기본 용돈</span>
+              <NumberInput
+                label="기본 용돈"
+                value={defaultAllowance}
+                valid={isAmount}
+                onChange={onDefaultAllowance}
+              />
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">기본 용돈은 다음에 만드는 달부터 씁니다.</p>
+          <Totals
+            rows={[
+              ["월급", s.wage.pay],
+              ["용돈", month.allowance],
+            ]}
+          />
         </Panel>
         <Panel title="월세·공과금">
           <EntryList kind="요금" entries={month.bills} onChange={(bills) => set({ bills })} />
@@ -393,7 +486,6 @@ function MonthView({
             rows={[
               ["합계", s.billsTotal],
               ["내 몫", s.billsTotal - s.share],
-              ["형에게 받을 돈", s.share],
             ]}
           />
         </Panel>
@@ -401,7 +493,13 @@ function MonthView({
           <EntryList
             kind="구독"
             entries={month.subscriptions}
+            rates={context.rates}
             onChange={(subscriptions) => set({ subscriptions })}
+          />
+          <RateNote
+            subscriptions={month.subscriptions}
+            rates={context.rates}
+            updatedAt={updatedAt}
           />
           <Totals
             rows={[
@@ -428,7 +526,7 @@ function Amount({ value }: { value: number }) {
   return (
     <p
       className={cn(
-        "mt-1 text-lg font-bold tabular-nums md:text-2xl",
+        "mt-1 text-lg font-bold tabular-nums xl:text-2xl",
         value < 0 && "text-destructive",
       )}
     >
@@ -440,8 +538,11 @@ function Amount({ value }: { value: number }) {
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-xl border bg-card p-4 shadow-sm">
-      <h2 id={id} className="mb-3 font-semibold">
+    <section
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm"
+    >
+      <h2 id={id} className="font-semibold">
         {title}
       </h2>
       {children}
@@ -451,7 +552,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 function Totals({ rows }: { rows: [string, number][] }) {
   return (
-    <dl className="mt-3 space-y-1 border-t pt-3 text-sm">
+    <dl className="mt-auto space-y-1 border-t pt-3 text-sm">
       {rows.map(([label, value]) => (
         <div key={label} className="flex justify-between gap-2">
           <dt className="text-muted-foreground">{label}</dt>
@@ -462,52 +563,93 @@ function Totals({ rows }: { rows: [string, number][] }) {
   );
 }
 
-function EntryList({
+/** 요금과 구독 목록. 구독만 통화를 고르고 외화는 원화 금액을 함께 보여 준다. */
+function EntryList<T extends LedgerEntry | LedgerSubscription>({
   kind,
   entries,
+  rates,
   onChange,
 }: {
-  kind: string;
-  entries: LedgerEntry[];
-  onChange(entries: LedgerEntry[]): void;
+  kind: "요금" | "구독";
+  entries: T[];
+  rates?: LedgerContext["rates"];
+  onChange(entries: T[]): void;
 }) {
-  const set = (id: string, patch: Partial<LedgerEntry>) =>
+  const set = (id: string, patch: Partial<LedgerSubscription>) =>
     onChange(entries.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   return (
     <>
       <ul className="space-y-1.5">
-        {entries.map((e) => (
-          <li key={e.id} className="flex items-center gap-1.5">
-            <Check
-              label={`${e.name || kind} 냈음`}
-              checked={e.done}
-              onChange={(done) => set(e.id, { done })}
-            />
-            <NameInput
-              label={`${kind} 이름`}
-              value={e.name}
-              onChange={(name) => set(e.id, { name })}
-            />
-            <NumberInput
-              label={`${e.name || kind} 금액`}
-              value={e.amount}
-              valid={isAmount}
-              onChange={(amount) => set(e.id, { amount })}
-              className="h-8 w-28 shrink-0 px-2 text-right"
-            />
-            <DeleteButton
-              label={`${e.name || kind} 삭제`}
-              onClick={() => onChange(entries.filter((x) => x.id !== e.id))}
-            />
-          </li>
-        ))}
+        {entries.map((e) => {
+          const label = e.name || kind;
+          const currency = "currency" in e ? e.currency : null;
+          return (
+            <li key={e.id} className="flex flex-wrap items-start justify-end gap-1.5">
+              <span className="flex h-8 items-center">
+                <Check
+                  label={`${label} 냈음`}
+                  checked={e.done}
+                  onChange={(done) => set(e.id, { done })}
+                />
+              </span>
+              <div className="min-w-20 flex-1">
+                <NameInput
+                  label={`${kind} 이름`}
+                  value={e.name}
+                  onChange={(name) => set(e.id, { name })}
+                />
+              </div>
+              <div className="flex items-start gap-1.5">
+                {currency && (
+                  <select
+                    aria-label={`${label} 통화`}
+                    className={cn(selectClass, "h-8 w-[4.25rem] px-1")}
+                    value={currency}
+                    onChange={(event) => {
+                      const next = event.target.value as LedgerCurrency;
+                      set(e.id, { currency: next, amount: roundCurrency(e.amount, next) });
+                    }}
+                  >
+                    {Object.entries(CURRENCIES).map(([code, c]) => (
+                      <option key={code} value={code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="w-24">
+                  <NumberInput
+                    label={`${label} 금액`}
+                    value={e.amount}
+                    valid={(n) => isCurrencyAmount(n, currency ?? "KRW")}
+                    decimal={!!currency && CURRENCIES[currency].decimals > 0}
+                    onChange={(amount) => set(e.id, { amount })}
+                    className="h-8 px-2 text-right"
+                  />
+                  {currency && currency !== "KRW" && (
+                    <span className="block pr-2 text-right text-xs text-muted-foreground tabular-nums">
+                      {rates ? won(subscriptionWon({ ...e, currency }, rates)) : "환율 없음"}
+                    </span>
+                  )}
+                </div>
+                <DeleteButton
+                  label={`${label} 삭제`}
+                  onClick={() => onChange(entries.filter((x) => x.id !== e.id))}
+                />
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <Button
         size="sm"
         variant="outline"
-        className="mt-2"
+        className="self-start"
         disabled={entries.length >= MAX_ENTRIES}
-        onClick={() => onChange([...entries, { id: newId(), name: "", amount: 0, done: false }])}
+        onClick={() => {
+          const entry = { id: newId(), name: "", amount: 0, done: false };
+          onChange([...entries, (kind === "구독" ? { ...entry, currency: "KRW" } : entry) as T]);
+        }}
       >
         <Plus aria-hidden /> {kind} 추가
       </Button>
@@ -515,18 +657,53 @@ function EntryList({
   );
 }
 
+/** 이 달 구독에 쓰는 통화의 환율과 받은 시각. */
+function RateNote({
+  subscriptions,
+  rates,
+  updatedAt,
+}: {
+  subscriptions: LedgerSubscription[];
+  rates: ExchangeRates["rates"] | undefined;
+  updatedAt: string | undefined;
+}) {
+  const used = [...new Set(subscriptions.map((s) => s.currency))].filter((c) => c !== "KRW");
+  if (!used.length || !rates || !updatedAt) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {used
+        .map((c) => {
+          const { label, unit } = CURRENCIES[c];
+          const value = (rates[c] * unit).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+          return `${unit}${label} ${value}원`;
+        })
+        .join(" · ")}
+      <br />
+      {formatDateTime(updatedAt)} 환율. 카드 수수료는 빠져 있습니다.
+    </p>
+  );
+}
+
 function Check({
   label,
   checked,
+  mixed = false,
+  disabled,
   onChange,
 }: {
   label: string;
   checked: boolean;
+  mixed?: boolean | undefined;
+  disabled?: boolean | undefined;
   onChange(checked: boolean): void;
 }) {
   return (
     <input
       type="checkbox"
+      ref={(el) => {
+        if (el) el.indeterminate = mixed;
+      }}
+      disabled={disabled}
       aria-label={label}
       title={label}
       checked={checked}

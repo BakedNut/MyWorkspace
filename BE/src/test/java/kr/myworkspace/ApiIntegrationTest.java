@@ -14,6 +14,7 @@ import kr.myworkspace.calendar.holiday.HolidayService;
 import kr.myworkspace.calendar.timetable.Course;
 import kr.myworkspace.calendar.timetable.CourseTime;
 import kr.myworkspace.calendar.timetable.Timetable;
+import kr.myworkspace.ledger.ExchangeRateService;
 import kr.myworkspace.common.document.DocumentStore;
 import kr.myworkspace.server.MonitoringService;
 import kr.myworkspace.settings.SiteName;
@@ -189,6 +190,7 @@ class ApiIntegrationTest {
   @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
   @MockitoBean MonitoringService monitor;
   @MockitoBean HolidayService holidays;
+  @MockitoBean ExchangeRateService exchangeRates;
   @MockitoBean MagicPacketSender packets;
 
   @DynamicPropertySource
@@ -503,14 +505,15 @@ class ApiIntegrationTest {
         .andExpect(content().json("{\"months\":[]}"));
     String month =
         "{\"month\":\"%s\",\"balance\":-5000,\"wageSource\":\"previous\",\"hourlyWage\":10320,\"workHours\":40.5,"
-            + "\"wageReceived\":false,\"shareReceived\":true,"
+            + "\"wageReceived\":false,\"allowance\":500000,\"allowanceReceived\":false,\"shareReceived\":true,"
             + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
-            + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"amount\":0,\"done\":false}],"
+            + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"currency\":\"USD\",\"amount\":9.99,\"done\":false}],"
             + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
             + "\"done\":false}]}";
     String november = month.formatted("2026-11");
     String december = month.formatted("2026-12");
-    String valid = "{\"months\":[" + november + "," + december + "]}";
+    String valid =
+        "{\"defaultAllowance\":500000,\"months\":[" + november + "," + december + "]}";
     mvc.perform(
             put("/api/ledger")
                 .header(SecurityConfig.CLIENT_HEADER, LAN)
@@ -524,8 +527,13 @@ class ApiIntegrationTest {
     String saved = docs.findRaw("ledger").orElseThrow();
     for (String invalid :
         List.of(
-            "{\"months\":[" + december + "," + november + "]}",
-            "{\"months\":[" + november + "," + november + "]}",
+            "{\"defaultAllowance\":0,\"months\":[" + december + "," + november + "]}",
+            "{\"defaultAllowance\":0,\"months\":[" + november + "," + november + "]}",
+            "{\"months\":[]}",
+            valid.replace("9.99", "9.999"),
+            valid.replace("USD", "JPY"),
+            valid.replace("USD", "EUR"),
+            valid.replace("\"allowance\":500000", "\"allowance\":-1"),
             valid.replace("\"2026-11\"", "\"2026-13\""),
             valid.replace("40.5", "40.2"),
             valid.replace("40.5", "745"),
@@ -546,6 +554,19 @@ class ApiIntegrationTest {
           .andExpect(status().isBadRequest());
     }
     assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
+    // 용돈·통화가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
+    docs.saveRaw(
+        "ledger",
+        saved
+            .replace("\"defaultAllowance\":500000,", "")
+            .replace("\"allowance\":500000,\"allowanceReceived\":false,", "")
+            .replace("\"currency\":\"USD\",", ""));
+    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("allowance", "currency");
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.months[1].month").value("2026-12"));
+    mvc.perform(get("/api/ledger/exchange-rates").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test

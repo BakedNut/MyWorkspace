@@ -305,6 +305,13 @@ export const mockApi: ApiClient = {
       save("ledger", structuredClone(input));
       return input;
     },
+    async exchangeRates() {
+      await delay(100);
+      return {
+        updatedAt: new Date().toISOString(),
+        rates: { JPY: 9, USD: 1_400, INR: 16, ARS: 1 },
+      };
+    },
   },
 
   work: {

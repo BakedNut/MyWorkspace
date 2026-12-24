@@ -246,6 +246,15 @@ export interface LedgerEntry {
   amount: number; // 원, 0 이상
   done: boolean; // 이미 현재 잔액에 반영됨
 }
+export type LedgerCurrency = "KRW" | "JPY" | "USD" | "INR" | "ARS";
+export interface LedgerSubscription extends LedgerEntry {
+  currency: LedgerCurrency; // amount의 통화
+}
+/** 외화 1단위의 원화 금액. */
+export interface ExchangeRates {
+  updatedAt: string; // ISO
+  rates: Record<Exclude<LedgerCurrency, "KRW">, number>;
+}
 export type LedgerKind = "income" | "expense" | "asset";
 export interface LedgerItem extends LedgerEntry {
   kind: LedgerKind;
@@ -259,11 +268,14 @@ export interface LedgerMonth {
   hourlyWage: number; // 직접 입력일 때만 쓴다
   workHours: number;
   wageReceived: boolean;
+  allowance: number; // 용돈
+  allowanceReceived: boolean;
   bills: LedgerEntry[]; // 형과 반씩 내는 월세·공과금
   shareReceived: boolean; // 형에게 절반을 받았는지
-  subscriptions: LedgerEntry[];
+  subscriptions: LedgerSubscription[];
   items: LedgerItem[];
 }
 export interface Ledger {
+  defaultAllowance: number; // 새 달에 넣는 용돈
   months: LedgerMonth[]; // 오래된 달부터
 }

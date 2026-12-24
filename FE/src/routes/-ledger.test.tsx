@@ -13,6 +13,10 @@ let save: ReturnType<typeof vi.fn<(input: Ledger) => Promise<Ledger>>>;
 
 beforeEach(() => {
   vi.spyOn(api.ledger, "get").mockResolvedValue(seedLedger());
+  vi.spyOn(api.ledger, "exchangeRates").mockResolvedValue({
+    updatedAt: "2026-12-24T11:00:00Z",
+    rates: { JPY: 9, USD: 1_400, INR: 16, ARS: 1 },
+  });
   vi.spyOn(api.work, "get").mockResolvedValue({ plans: [seedWorkPlan()] });
   save = vi.fn(async (input: Ledger) => input);
   vi.spyOn(api.ledger, "save").mockImplementation(save);
@@ -35,10 +39,10 @@ const card = (name: string) => within(screen.getByRole("group", { name }));
 it("들어올 돈·나갈 돈·예상 잔액과 따로 둔 돈을 뺀 잔액을 보여 준다", async () => {
   setup();
   expect(await screen.findByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,000,000");
-  expect(card("들어올 돈").getByText("₩790,000")).toBeInTheDocument();
+  expect(card("들어올 돈").getByText("₩820,000")).toBeInTheDocument();
   expect(card("나갈 돈").getByText("₩540,001")).toBeInTheDocument();
-  expect(card("예상 잔액").getByText("₩1,349,999")).toBeInTheDocument();
-  expect(card("예상 잔액").getByText("따로 둔 돈 제외 ₩1,249,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("따로 둔 돈 제외 ₩1,279,999")).toBeInTheDocument();
 });
 
 it("처리 표시와 쉼표를 넣은 잔액을 계산에 반영하고 자동 저장한다", async () => {
@@ -48,7 +52,7 @@ it("처리 표시와 쉼표를 넣은 잔액을 계산에 반영하고 자동 �
   fireEvent.change(screen.getByLabelText("현재 잔액", { selector: "input" }), {
     target: { value: "1,390,000" },
   });
-  expect(card("예상 잔액").getByText("₩1,349,999")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,379,999")).toBeInTheDocument();
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]).toMatchObject({ balance: 1_390_000, wageReceived: true });
   expect(lastSaved()[0]!.subscriptions[0]!.done).toBe(true);
@@ -74,13 +78,13 @@ it("항목을 추가·수정·삭제한다", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "항목 추가" }));
   fireEvent.change(screen.getAllByLabelText("항목 이름").at(-1)!, { target: { value: "선물" } });
   fireEvent.change(screen.getByLabelText("선물 금액"), { target: { value: "49999" } });
-  expect(card("예상 잔액").getByText("₩1,300,000")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,330,000")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("선물 종류"), { target: { value: "income" } });
-  expect(card("예상 잔액").getByText("₩1,399,998")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,429,998")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "식비 삭제" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(lastSaved()[0]!.items.map((i) => [i.name, i.kind, i.amount])).toEqual([
-    ["용돈", "income", 200_000],
+    ["중고 판매", "income", 30_000],
     ["외화", "asset", 100_000],
     ["선물", "income", 49_999],
   ]);
@@ -94,7 +98,7 @@ it("다음 달을 이어 만들고, 확인한 뒤에만 달을 삭제한다", as
   await screen.findByLabelText("달 선택");
   fireEvent.click(screen.getByRole("button", { name: `${label(next)} 만들기` }));
   expect(screen.getByLabelText("달 선택")).toHaveValue(next);
-  expect(screen.getByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,249,999");
+  expect(screen.getByLabelText("현재 잔액", { selector: "input" })).toHaveValue("1,279,999");
   await waitFor(() => expect(lastSaved().map((m) => m.month)).toEqual([first, next]));
   fireEvent.click(screen.getByRole("button", { name: "이 달 삭제" }));
   expect(screen.getByLabelText("달 선택")).toHaveValue(next);
@@ -104,12 +108,14 @@ it("다음 달을 이어 만들고, 확인한 뒤에만 달을 삭제한다", as
 });
 
 it("비어 있으면 이번 달부터 만든다", async () => {
-  vi.mocked(api.ledger.get).mockResolvedValue({ months: [] });
+  vi.mocked(api.ledger.get).mockResolvedValue({ months: [] } as unknown as Ledger);
   setup();
   expect(await screen.findByText(/달을 만들고/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /만들기$/ }));
   await waitFor(() => expect(save).toHaveBeenCalled());
-  expect(lastSaved()).toMatchObject([{ balance: 0, items: [], hourlyWage: 10_320 }]);
+  expect(lastSaved()).toMatchObject([
+    { balance: 0, items: [], hourlyWage: 10_320, allowance: 500_000 },
+  ]);
 });
 
 it("저장에 실패한 채 떠났다 돌아오면 그 입력으로 다시 저장한다", async () => {
@@ -127,10 +133,11 @@ it("저장에 실패한 채 떠났다 돌아오면 그 입력으로 다시 저�
 
 it("월급을 근로장학 계획의 지난달·이번 달 근무분에서 가져온다", async () => {
   vi.mocked(api.ledger.get).mockResolvedValue({
+    defaultAllowance: 500_000,
     months: [{ ...seedLedger().months[0]!, month: "2026-10", wageSource: "previous" }],
   });
   setup();
-  const panel = within(await screen.findByRole("region", { name: "월급" }));
+  const panel = within(await screen.findByRole("region", { name: "월급·용돈" }));
   expect(panel.getByText("2026년 9월 근무 80시간")).toBeInTheDocument();
   expect(panel.getByText("₩825,600")).toBeInTheDocument();
   expect(panel.queryByLabelText("시급")).not.toBeInTheDocument();
@@ -143,6 +150,7 @@ it("월급을 근로장학 계획의 지난달·이번 달 근무분에서 가�
 it("근로장학 계획을 불러오지 못하면 알리고 틀린 잔액으로 새 달을 만들지 않는다", async () => {
   vi.mocked(api.work.get).mockRejectedValue(new ApiError("서버 오류", "NETWORK"));
   vi.mocked(api.ledger.get).mockResolvedValue({
+    defaultAllowance: 500_000,
     months: [{ ...seedLedger().months[0]!, wageSource: "previous" }],
   });
   setup();
@@ -150,4 +158,58 @@ it("근로장학 계획을 불러오지 못하면 알리고 틀린 잔액으로 
   expect(screen.getByRole("button", { name: /만들기$/ })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("월급 계산 방식"), { target: { value: "manual" } });
   expect(screen.getByRole("button", { name: /만들기$/ })).toBeEnabled();
+});
+
+it("표에서 요금과 구독을 한 번에 처리하고, 일부만 냈으면 일부 표시를 한다", async () => {
+  setup();
+  const all = await screen.findByLabelText<HTMLInputElement>("구독 처리");
+  expect(all.indeterminate).toBe(true); // 영상만 냈다
+  fireEvent.click(all);
+  expect(screen.getByLabelText("음악 냈음")).toBeChecked();
+  expect(all).toBeChecked();
+  expect(all.indeterminate).toBe(false);
+  fireEvent.click(all);
+  expect(screen.getByLabelText("영상 냈음")).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText("월세·공과금 처리"));
+  expect(screen.getByLabelText("월세 냈음")).toBeChecked();
+  expect(screen.getByLabelText("관리비 냈음")).toBeChecked();
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]!.bills.every((b) => b.done)).toBe(true);
+});
+
+it("구독 통화를 고르면 환율로 바꾼 원화를 계산에 넣는다", async () => {
+  setup();
+  fireEvent.change(await screen.findByLabelText("음악 통화"), { target: { value: "USD" } });
+  fireEvent.change(screen.getByLabelText("음악 금액"), { target: { value: "9.99" } });
+  const panel = within(screen.getByRole("region", { name: "구독" }));
+  expect(panel.getAllByText("₩13,986")).toHaveLength(2); // 항목과 아직 낼 돈
+  expect(panel.getByText(/1달러 1,400원/)).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,376,013")).toBeInTheDocument();
+  // 원으로 되돌리면 정수로 반올림한다.
+  fireEvent.blur(screen.getByLabelText("음악 금액"));
+  fireEvent.change(screen.getByLabelText("음악 통화"), { target: { value: "KRW" } });
+  expect(screen.getByLabelText("음악 금액")).toHaveValue("10");
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]!.subscriptions[0]).toMatchObject({ currency: "KRW", amount: 10 });
+});
+
+it("환율을 못 받으면 외화 구독이 있을 때만 알리고 새 달을 막는다", async () => {
+  vi.mocked(api.ledger.exchangeRates).mockRejectedValue(new ApiError("환율 오류", "NETWORK"));
+  setup();
+  const usd = await screen.findByLabelText("음악 통화");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.change(usd, { target: { value: "USD" } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("환율을 불러오지 못해");
+  expect(screen.getByRole("button", { name: /만들기$/ })).toBeDisabled();
+});
+
+it("기본 용돈을 바꾸면 이번 달은 그대로 두고 다음에 만드는 달부터 쓴다", async () => {
+  setup();
+  fireEvent.change(await screen.findByLabelText("기본 용돈"), { target: { value: "600,000" } });
+  expect(screen.getByLabelText("이번 달 용돈")).toHaveValue("200,000");
+  fireEvent.click(screen.getByRole("button", { name: /만들기$/ }));
+  expect(screen.getByLabelText("이번 달 용돈")).toHaveValue("600,000");
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls.at(-1)![0].defaultAllowance).toBe(600_000);
+  expect(lastSaved().map((m) => m.allowance)).toEqual([200_000, 600_000]);
 });
