@@ -10,6 +10,7 @@ import {
   Power,
   Server,
   Settings,
+  Wallet,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
@@ -25,6 +26,7 @@ const NAV = [
   { to: "/server", label: "서버 대시보드", icon: Server },
   { to: "/wol", label: "WOL", icon: Power },
   { to: "/work", label: "근로장학", icon: Briefcase },
+  { to: "/ledger", label: "가계부", icon: Wallet },
 ] as const;
 const SettingsDialog = lazy(() =>
   import("./SettingsDialog").then((module) => ({ default: module.SettingsDialog })),

@@ -14,6 +14,7 @@ import kr.myworkspace.calendar.holiday.HolidayService;
 import kr.myworkspace.calendar.timetable.Course;
 import kr.myworkspace.calendar.timetable.CourseTime;
 import kr.myworkspace.calendar.timetable.Timetable;
+import kr.myworkspace.ledger.ExchangeRateService;
 import kr.myworkspace.common.document.DocumentStore;
 import kr.myworkspace.server.MonitoringService;
 import kr.myworkspace.settings.SiteName;
@@ -189,6 +190,7 @@ class ApiIntegrationTest {
   @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
   @MockitoBean MonitoringService monitor;
   @MockitoBean HolidayService holidays;
+  @MockitoBean ExchangeRateService exchangeRates;
   @MockitoBean MagicPacketSender packets;
 
   @DynamicPropertySource
@@ -492,6 +494,84 @@ class ApiIntegrationTest {
     mvc.perform(get("/api/work-plans").header(SecurityConfig.CLIENT_HEADER, LAN))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.plans[0].name").value("26-2"));
+  }
+
+  @Test
+  void ledgerPersistsAndRejectsInvalidMonthsWithoutChangingSavedLedger() throws Exception {
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json("{\"months\":[]}"));
+    String month =
+        "{\"month\":\"%s\",\"balance\":-5000,\"wageSource\":\"previous\",\"hourlyWage\":10320,\"workHours\":40.5,"
+            + "\"wageReceived\":false,\"allowance\":500000,\"allowanceReceived\":false,"
+            + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
+            + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"currency\":\"USD\",\"amount\":9.99,\"done\":false}],"
+            + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
+            + "\"done\":false}],\"rowOrder\":[\"i\",\"wage\"]}";
+    String november = month.formatted("2026-11");
+    String december = month.formatted("2026-12");
+    String valid =
+        "{\"defaultAllowance\":500000,\"defaultRent\":300000,\"months\":[" + november + "," + december + "]}";
+    mvc.perform(
+            put("/api/ledger")
+                .header(SecurityConfig.CLIENT_HEADER, LAN)
+                .with(csrf())
+                .contentType("application/json")
+                .content(valid))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(content().json(valid));
+    String saved = docs.findRaw("ledger").orElseThrow();
+    for (String invalid :
+        List.of(
+            "{\"defaultAllowance\":0,\"defaultRent\":0,\"months\":[" + december + "," + november + "]}",
+            "{\"defaultAllowance\":0,\"defaultRent\":0,\"months\":[" + november + "," + november + "]}",
+            "{\"months\":[]}",
+            valid.replace("\"defaultRent\":300000", "\"defaultRent\":-1"),
+            valid.replace("9.99", "9.999"),
+            valid.replace("USD", "JPY"),
+            valid.replace("USD", "EUR"),
+            valid.replace("\"allowance\":500000", "\"allowance\":-1"),
+            valid.replace("\"2026-11\"", "\"2026-13\""),
+            valid.replace("40.5", "40.2"),
+            valid.replace("40.5", "745"),
+            valid.replace("10320", "0"),
+            valid.replace("-5000", "-1000000000001"),
+            valid.replace("\"amount\":300000", "\"amount\":-1"),
+            valid.replace("\"id\":\"s\"", "\"id\":\"b\""),
+            valid.replace("\"expense\"", "\"loan\""),
+            valid.replace("\"previous\"", "\"next\""),
+            valid.replace("\"wage\"]", "\"" + "a".repeat(65) + "\"]"),
+            valid.replace("\"i\",\"wage\"", "\"i\",".repeat(105) + "\"wage\""),
+            valid.replace("식비", "가".repeat(41)),
+            valid.replace("\"bills\":[", "\"bills\":[null,"))) {
+      mvc.perform(
+              put("/api/ledger")
+                  .header(SecurityConfig.CLIENT_HEADER, LAN)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(invalid))
+          .andExpect(status().isBadRequest());
+    }
+    assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
+    // 용돈·통화·행 순서가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
+    // 없앤 shareReceived가 남아 있어도 읽는다.
+    docs.saveRaw(
+        "ledger",
+        saved
+            .replace("\"defaultAllowance\":500000,\"defaultRent\":300000,", "")
+            .replace("\"allowance\":500000,\"allowanceReceived\":false,", "\"shareReceived\":true,")
+            .replace("\"currency\":\"USD\",", "")
+            .replace(",\"rowOrder\":[\"i\",\"wage\"]", ""));
+    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("llowance", "defaultRent", "currency", "rowOrder");
+    mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.months[1].month").value("2026-12"));
+    mvc.perform(get("/api/ledger/exchange-rates").header(SecurityConfig.CLIENT_HEADER, EXT))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test
