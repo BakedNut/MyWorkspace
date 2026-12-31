@@ -248,7 +248,7 @@ it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", 
   await screen.findByLabelText("월급 이동");
   const order = () =>
     screen.getAllByRole("button", { name: / 이동$/ }).map((b) => b.getAttribute("aria-label"));
-  expect(order()).toHaveLength(7);
+  expect(order()).toHaveLength(8);
   const drop = (from: string, to: string | null) =>
     act(() => dnd.drop!({ active: { id: from }, over: to && { id: to } } as DragEndEvent));
   drop("i2", null); // 표 밖에 놓으면 그대로 둔다
@@ -256,7 +256,7 @@ it("고정 행과 항목을 옮기면 그 순서로 계산하고 저장한다", 
   drop("i2", "wage");
   drop("allowance", "subscriptions");
   expect(order()).toEqual(
-    ["식비", "월급", "월세·공과금", "구독", "용돈", "중고 판매", "외화"].map(
+    ["식비", "월급", "월세·공과금", "구독", "용돈", "식비+생활비", "중고 판매", "외화"].map(
       (name) => `${name} 이동`,
     ),
   );
@@ -351,4 +351,41 @@ it("입력 칸에 있는 동안 다시 받은 값은 잘못된 글자를 쳐도 
   fireEvent.change(input, { target: { value: "1000000ㅁ" } });
   fireEvent.blur(input);
   expect(input).toHaveValue("777,000");
+});
+
+it("식비+생활비에서 쓴 돈을 하나씩 빼고 남은 돈을 계산 표에서 지출로 뺀다", async () => {
+  setup();
+  await screen.findByLabelText("달 선택");
+  const panel = within(screen.getByRole("region", { name: "식비+생활비" }));
+  expect(screen.getByLabelText("식비+생활비 처리")).toBeDisabled();
+  fireEvent.change(panel.getByLabelText("기본 식비+생활비"), { target: { value: "400,000" } });
+  expect(card("예상 잔액").getByText("₩789,999")).toBeInTheDocument();
+  for (const [name, amount] of [
+    ["시장", "12000"],
+    ["편의점", "3,500"],
+  ] as const) {
+    fireEvent.click(panel.getByRole("button", { name: "지출 추가" }));
+    fireEvent.change(panel.getAllByLabelText("지출한 곳").at(-1)!, { target: { value: name } });
+    fireEvent.change(panel.getByLabelText(`${name} 금액`), { target: { value: amount } });
+  }
+  expect(panel.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(panel.getByText("₩15,500")).toBeInTheDocument();
+  expect(panel.getByText("₩384,500")).toBeInTheDocument();
+  expect(screen.getByText("-384,500")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩805,499")).toBeInTheDocument();
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(lastSaved()[0]).toMatchObject({
+    livingBudget: 400_000,
+    spendings: [
+      { name: "시장", amount: 12_000 },
+      { name: "편의점", amount: 3_500 },
+    ],
+  });
+  expect(lastSaved()[0]!.spendings[0]).not.toHaveProperty("done");
+
+  fireEvent.click(panel.getByRole("button", { name: "편의점 삭제" }));
+  expect(panel.getByText("₩388,000")).toBeInTheDocument();
+  fireEvent.change(panel.getByLabelText("시장 금액"), { target: { value: "410000" } });
+  expect(panel.getByText("-₩10,000")).toBeInTheDocument();
+  expect(card("예상 잔액").getByText("₩1,189,999")).toBeInTheDocument();
 });

@@ -208,6 +208,9 @@ export const seedLedger = (): Ledger => ({
         { id: "i3", name: "외화", kind: "asset", amount: 100_000, done: false },
       ],
       rowOrder: [],
+      livingBudget: 0,
+      livingDone: false,
+      spendings: [],
     },
   ],
 });
