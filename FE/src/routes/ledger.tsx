@@ -43,6 +43,7 @@ import {
   MAX_ENTRIES,
   MAX_ITEMS,
   MAX_MONTHS,
+  MAX_SPENDINGS,
   needsRates,
   newLedgerMonth,
   nextLedgerMonth,
@@ -64,6 +65,7 @@ import type {
   LedgerItem,
   LedgerKind,
   LedgerMonth,
+  LedgerSpending,
   LedgerSubscription,
   LedgerWageSource,
 } from "@/types/domain";
@@ -306,6 +308,11 @@ function MonthView({
         kind: "expense",
         empty: !month.subscriptions.length,
         toggle: (done) => set({ subscriptions: month.subscriptions.map((x) => ({ ...x, done })) }),
+      },
+      living: {
+        kind: "expense",
+        empty: !month.livingBudget,
+        toggle: (livingDone) => set({ livingDone }),
       },
     };
   return (
@@ -598,6 +605,39 @@ function MonthView({
           />
         </Panel>
       </div>
+      <div className="mt-4">
+        <Panel title="식비+생활비">
+          <label className="space-y-1 text-sm sm:max-w-60">
+            <span>기본 식비+생활비 (원)</span>
+            <NumberInput
+              label="기본 식비+생활비"
+              value={month.livingBudget}
+              valid={isAmount}
+              onChange={(livingBudget) => set({ livingBudget })}
+            />
+          </label>
+          <p className="text-sm text-muted-foreground">
+            쓴 돈을 적으면 남은 돈만 계산 표에서 지출로 뺍니다. 쓴 만큼 줄어든 통장 잔액은 현재
+            잔액에 고쳐 적으세요.
+          </p>
+          <EntryList
+            kind="지출"
+            entries={month.spendings}
+            onChange={(spendings) => set({ spendings })}
+          />
+          <Totals
+            rows={[
+              ["쓴 돈", s.spent],
+              ["남은 돈", s.livingLeft],
+            ]}
+          />
+          {s.livingLeft < 0 && (
+            <p className="text-sm text-destructive">
+              기본 금액을 넘겨 써서 계산 표에서는 더 빼지 않습니다.
+            </p>
+          )}
+        </Panel>
+      </div>
     </>
   );
 }
@@ -708,14 +748,17 @@ function Totals({ rows }: { rows: [string, number][] }) {
   );
 }
 
-/** 요금과 구독 목록. 구독만 통화를 고르고 외화는 원화 금액을 함께 보여 준다. */
-function EntryList<T extends LedgerEntry | LedgerSubscription>({
+/**
+ * 요금·구독·생활비 지출 목록. 구독만 통화를 고르고 외화는 원화 금액을 함께 보여 준다.
+ * 지출은 이미 쓴 돈이라 처리 표시가 없고, 많이 쌓이므로 넓은 화면에서 두 열로 놓는다.
+ */
+function EntryList<T extends LedgerEntry | LedgerSubscription | LedgerSpending>({
   kind,
   entries,
   rates,
   onChange,
 }: {
-  kind: "요금" | "구독";
+  kind: "요금" | "구독" | "지출";
   entries: T[];
   rates?: LedgerContext["rates"];
   onChange(entries: T[]): void;
@@ -724,22 +767,25 @@ function EntryList<T extends LedgerEntry | LedgerSubscription>({
     onChange(entries.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   return (
     <>
-      <ul className="space-y-1.5">
+      <ul className={cn("grid gap-1.5", kind === "지출" && "gap-x-8 lg:grid-cols-2")}>
         {entries.map((e) => {
           const label = e.name || kind;
           const currency = "currency" in e ? e.currency : null;
           return (
             <li key={e.id} className="flex flex-wrap items-start justify-end gap-1.5">
-              <span className="flex h-8 items-center">
-                <Check
-                  label={`${label} 냈음`}
-                  checked={e.done}
-                  onChange={(done) => set(e.id, { done })}
-                />
-              </span>
+              {"done" in e && (
+                <span className="flex h-8 items-center">
+                  <Check
+                    label={`${label} 냈음`}
+                    checked={e.done}
+                    onChange={(done) => set(e.id, { done })}
+                  />
+                </span>
+              )}
               <div className="min-w-20 flex-1">
                 <NameInput
-                  label={`${kind} 이름`}
+                  label={kind === "지출" ? "지출한 곳" : `${kind} 이름`}
+                  placeholder={kind === "지출" ? "지출한 곳" : undefined}
                   value={e.name}
                   onChange={(name) => set(e.id, { name })}
                 />
@@ -790,10 +836,16 @@ function EntryList<T extends LedgerEntry | LedgerSubscription>({
         size="sm"
         variant="outline"
         className="self-start"
-        disabled={entries.length >= MAX_ENTRIES}
+        disabled={entries.length >= (kind === "지출" ? MAX_SPENDINGS : MAX_ENTRIES)}
         onClick={() => {
-          const entry = { id: newId(), name: "", amount: 0, done: false };
-          onChange([...entries, (kind === "구독" ? { ...entry, currency: "KRW" } : entry) as T]);
+          const entry = {
+            id: newId(),
+            name: "",
+            amount: 0,
+            ...(kind !== "지출" && { done: false }),
+            ...(kind === "구독" && { currency: "KRW" }),
+          };
+          onChange([...entries, entry as T]);
         }}
       >
         <Plus aria-hidden /> {kind} 추가
@@ -860,17 +912,19 @@ function Check({
 
 function NameInput({
   label,
+  placeholder = "내용",
   value,
   onChange,
 }: {
   label: string;
+  placeholder?: string | undefined;
   value: string;
   onChange(value: string): void;
 }) {
   return (
     <Input
       aria-label={label}
-      placeholder="내용"
+      placeholder={placeholder}
       maxLength={40}
       value={value}
       onChange={(e) => onChange(e.target.value)}

@@ -246,6 +246,8 @@ export interface LedgerEntry {
   amount: number; // 원, 0 이상
   done: boolean; // 이미 현재 잔액에 반영됨
 }
+/** 식비+생활비에서 쓴 돈. name은 지출한 곳이다. */
+export type LedgerSpending = Omit<LedgerEntry, "done">;
 export type LedgerCurrency = "KRW" | "JPY" | "USD" | "INR" | "ARS";
 export interface LedgerSubscription extends LedgerEntry {
   currency: LedgerCurrency; // amount의 통화
@@ -274,6 +276,9 @@ export interface LedgerMonth {
   subscriptions: LedgerSubscription[];
   items: LedgerItem[];
   rowOrder: string[]; // 계산 표에서 옮긴 행 순서. 없는 행은 기본 순서로 뒤에 둔다
+  livingBudget: number; // 그 달 식비+생활비
+  livingDone: boolean;
+  spendings: LedgerSpending[];
 }
 export interface Ledger {
   defaultAllowance: number; // 새 달에 넣는 용돈
