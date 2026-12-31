@@ -32,6 +32,7 @@ describe("ledgerSummary", () => {
       ["용돈", 200_000, 1_600_000],
       ["월세·공과금", -380_001, 1_219_999],
       ["구독", -10_000, 1_209_999],
+      ["식비+생활비", 0, 1_209_999],
       ["중고 판매", 30_000, 1_239_999],
       ["식비", -150_000, 1_089_999],
       ["외화", 100_000, 1_189_999],
@@ -80,6 +81,39 @@ it("처리한 따로 둔 돈도 제외 잔액에서 빼 새 달에 두 번 더�
   expect(
     ledgerSummary({ ...next, wageReceived: true, allowanceReceived: true }, NONE).expected,
   ).toBe(1_050_000);
+});
+
+describe("식비+생활비", () => {
+  const spendings = [
+    { id: "p1", name: "시장", amount: 12_000 },
+    { id: "p2", name: "", amount: 3_500 },
+  ];
+  const living = (patch: Partial<LedgerMonth>) => {
+    const s = ledgerSummary(month(patch), NONE);
+    const base = ledgerSummary(month(), NONE).expected;
+    const { amount, done } = s.rows.find((r) => r.id === "living")!;
+    return { amount, done, left: s.livingLeft, change: s.expected - base };
+  };
+
+  it("쓴 돈을 뺀 나머지만 지출로 빼고, 처리하면 빼지 않는다", () => {
+    const patch = { livingBudget: 400_000, spendings };
+    const left = { amount: -384_500, left: 384_500 };
+    expect(living(patch)).toEqual({ ...left, done: false, change: -384_500 });
+    expect(living({ ...patch, livingDone: true })).toEqual({ ...left, done: true, change: 0 });
+  });
+
+  it("기본 금액을 넘겨 써도 예상 잔액이 늘지 않는다", () => {
+    expect(living({ livingBudget: 10_000, spendings })).toMatchObject({ left: -5_500, change: 0 });
+  });
+
+  it("새 달은 기본 금액만 이어받고 쓴 돈과 처리 표시를 지운다", () => {
+    const prev = month({ livingBudget: 400_000, livingDone: true, spendings });
+    expect(newLedgerMonth("2026-12", prev, NONE, DEFAULTS)).toMatchObject({
+      livingBudget: 400_000,
+      livingDone: false,
+      spendings: [],
+    });
+  });
 });
 
 describe("기본 월세", () => {
@@ -167,8 +201,9 @@ describe("구독 통화", () => {
   });
 });
 
-it("용돈·통화·행 순서가 생기기 전에 저장한 가계부를 채운다", () => {
-  const { allowance: _a, allowanceReceived: _r, rowOrder: _o, subscriptions, ...old } = month();
+it("용돈·통화·행 순서·생활비가 생기기 전에 저장한 가계부를 채운다", () => {
+  const { allowance: _a, allowanceReceived: _r, rowOrder: _o, subscriptions, ...rest } = month();
+  const { livingBudget: _b, livingDone: _d, spendings: _s, ...old } = rest;
   const stored = {
     months: [{ ...old, subscriptions: subscriptions.map(({ currency: _c, ...s }) => s) }],
   };
@@ -266,6 +301,9 @@ it("서버가 거부하는 값을 거부한다", () => {
     [month({ balance: 0.5 })],
     [month({ hourlyWage: 0 })],
     [month({ workHours: 1.2 })],
+    [month({ livingBudget: -1 })],
+    [month({ spendings: [{ id: "p", name: "", amount: 0.5 }] })],
+    [month({ spendings: [{ id: "b1", name: "", amount: 0 }] })],
     [month({ allowance: -1 })],
     [month({ subscriptions: [{ ...entry, currency: "JPY", amount: 0.5 }] })],
     [month({ subscriptions: [{ ...entry, currency: "USD", amount: 9.999 }] })],

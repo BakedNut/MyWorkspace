@@ -40,7 +40,8 @@ export const WAGE_SOURCES: Record<LedgerWageSource, string> = {
 export const MAX_MONTHS = 120;
 export const MAX_ENTRIES = 50;
 export const MAX_ITEMS = 100;
-/** 항목과 고정 행. 서버와 같이 5개까지 여유를 둔다. */
+export const MAX_SPENDINGS = 200;
+/** 항목과 고정 행 5개. */
 const MAX_ROWS = MAX_ITEMS + 5;
 const MAX_AMOUNT = 1_000_000_000_000;
 
@@ -64,8 +65,10 @@ export interface LedgerContext {
 }
 
 /** 구독의 원화 금액. 환율이 없으면 0이다. */
-export const subscriptionWon = (s: LedgerSubscription, rates: LedgerContext["rates"]) =>
-  s.currency === "KRW" ? s.amount : Math.round(s.amount * (rates?.[s.currency] ?? 0));
+export const subscriptionWon = (
+  s: Pick<LedgerSubscription, "amount" | "currency">,
+  rates: LedgerContext["rates"],
+) => (s.currency === "KRW" ? s.amount : Math.round(s.amount * (rates?.[s.currency] ?? 0)));
 
 /** 아직 내지 않은 외화 구독이 있어 환율이 있어야 예상 잔액이 맞는지. */
 export const needsRates = (m: LedgerMonth) =>
@@ -130,6 +133,15 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
   add({ id: "allowance", name: "용돈", amount: m.allowance, done: m.allowanceReceived });
   addGroup("bills", "월세·공과금", bills);
   addGroup("subscriptions", "구독", subscriptions);
+  // 쓴 돈은 이미 현재 잔액에서 빠졌으므로 남은 금액만 뺀다. 넘겨 썼으면 더 뺄 돈이 없다.
+  const spent = total(m.spendings.map((x) => x.amount));
+  const livingLeft = m.livingBudget - spent;
+  add({
+    id: "living",
+    name: "식비+생활비",
+    amount: 0 - Math.max(livingLeft, 0),
+    done: m.livingDone,
+  });
   for (const item of m.items)
     add({
       id: item.id,
@@ -162,6 +174,8 @@ export function ledgerSummary(m: LedgerMonth, { plans, rates }: LedgerContext) {
     rows,
     wage,
     billsTotal,
+    spent,
+    livingLeft,
     subscriptionsTotal: total(subscriptions.map((x) => x.won)),
     unpaidSubscriptions: total(subscriptions.filter((x) => !x.done).map((x) => x.won)),
     income,
@@ -189,7 +203,7 @@ function withRent(bills: LedgerEntry[], amount: number, month: string): LedgerEn
   return [{ id: `rent-${month}`, name: "월세", amount, done: false }, ...bills];
 }
 
-/** 앞 달의 항목과 금액, 행 순서를 이어받고 처리 표시는 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈과 월세는 기본값으로 시작한다. */
+/** 앞 달의 항목과 금액, 행 순서를 이어받고 처리 표시와 생활비에서 쓴 돈은 모두 지운다. 잔액은 앞 달 예상 잔액, 용돈과 월세는 기본값으로 시작한다. */
 export function newLedgerMonth(
   month: string,
   prev: LedgerMonth | undefined,
@@ -212,16 +226,19 @@ export function newLedgerMonth(
     subscriptions: reset(prev?.subscriptions ?? []),
     items: reset(prev?.items ?? []),
     rowOrder: prev?.rowOrder ?? [],
+    livingBudget: prev?.livingBudget ?? 0,
+    livingDone: false,
+    spendings: [],
   };
 }
 
 type Stored<T, K extends keyof T> = Omit<T, K> & { [P in K]?: T[P] | null };
 type StoredMonth = Stored<
   Omit<LedgerMonth, "subscriptions"> & { subscriptions: Stored<LedgerSubscription, "currency">[] },
-  "allowance" | "allowanceReceived" | "rowOrder"
+  "allowance" | "allowanceReceived" | "rowOrder" | "livingBudget" | "livingDone" | "spendings"
 >;
 
-/** 첫 문서(V11)와 용돈·통화·행 순서가 생기기 전에 저장한 달의 빈 필드를 채운다. */
+/** 첫 문서(V11)와 용돈·통화·행 순서·생활비가 생기기 전에 저장한 달의 빈 필드를 채운다. */
 export function normalizeLedger(
   input: Stored<
     Omit<Ledger, "months"> & { months: StoredMonth[] },
@@ -237,6 +254,9 @@ export function normalizeLedger(
       allowance: m.allowance ?? defaultAllowance,
       allowanceReceived: m.allowanceReceived ?? false,
       rowOrder: m.rowOrder ?? [],
+      livingBudget: m.livingBudget ?? 0,
+      livingDone: m.livingDone ?? false,
+      spendings: m.spendings ?? [],
       subscriptions: m.subscriptions.map((s) => ({ ...s, currency: s.currency ?? "KRW" })),
     })),
   };
@@ -254,22 +274,24 @@ export function validateLedger(input: Ledger): string | null {
     )
       return "가계부 달은 겹치지 않게 순서대로 저장해야 합니다.";
     if (!isBalance(m.balance) || !isWage(m.hourlyWage)) return "잔액과 시급을 확인하세요.";
-    if (!isAmount(m.allowance)) return "용돈을 확인하세요.";
+    if (!isAmount(m.allowance) || !isAmount(m.livingBudget))
+      return "용돈과 식비+생활비를 확인하세요.";
     if (!Object.hasOwn(WAGE_SOURCES, m.wageSource)) return "월급 계산 방식을 확인하세요.";
     if (!isWorkHours(m.workHours)) return "근로 시간은 0~744시간, 30분 단위로 입력하세요.";
     if (
       m.bills.length > MAX_ENTRIES ||
       m.subscriptions.length > MAX_ENTRIES ||
       m.items.length > MAX_ITEMS ||
-      m.rowOrder.length > MAX_ROWS
+      m.rowOrder.length > MAX_ROWS ||
+      m.spendings.length > MAX_SPENDINGS
     )
       return "항목이 너무 많습니다.";
-    const entries = [...m.bills, ...m.subscriptions, ...m.items];
+    const entries = [...m.bills, ...m.subscriptions, ...m.items, ...m.spendings];
     if (new Set(entries.map((e) => e.id)).size !== entries.length)
       return "항목 식별자가 중복됩니다.";
     if (
       !entries.every((e) => e.name.length <= 40) ||
-      ![...m.bills, ...m.items].every((e) => isAmount(e.amount)) ||
+      ![...m.bills, ...m.items, ...m.spendings].every((e) => isAmount(e.amount)) ||
       !m.subscriptions.every(
         (s) => Object.hasOwn(CURRENCIES, s.currency) && isCurrencyAmount(s.amount, s.currency),
       )

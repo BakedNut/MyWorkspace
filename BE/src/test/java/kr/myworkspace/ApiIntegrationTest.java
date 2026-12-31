@@ -509,7 +509,9 @@ class ApiIntegrationTest {
             + "\"bills\":[{\"id\":\"b\",\"name\":\"월세\",\"amount\":300000,\"done\":true}],"
             + "\"subscriptions\":[{\"id\":\"s\",\"name\":\"\",\"currency\":\"USD\",\"amount\":9.99,\"done\":false}],"
             + "\"items\":[{\"id\":\"i\",\"name\":\"식비\",\"kind\":\"expense\",\"amount\":100000,"
-            + "\"done\":false}],\"rowOrder\":[\"i\",\"wage\"]}";
+            + "\"done\":false}],\"rowOrder\":[\"i\",\"wage\"],"
+            + "\"livingBudget\":400000,\"livingDone\":false,"
+            + "\"spendings\":[{\"id\":\"p\",\"name\":\"시장\",\"amount\":12000}]}";
     String november = month.formatted("2026-11");
     String december = month.formatted("2026-12");
     String valid =
@@ -531,6 +533,9 @@ class ApiIntegrationTest {
             "{\"defaultAllowance\":0,\"defaultRent\":0,\"months\":[" + november + "," + november + "]}",
             "{\"months\":[]}",
             valid.replace("\"defaultRent\":300000", "\"defaultRent\":-1"),
+            valid.replace("\"livingBudget\":400000", "\"livingBudget\":-1"),
+            valid.replace("12000", "-1"),
+            valid.replace("\"id\":\"p\"", "\"id\":\"i\""),
             valid.replace("9.99", "9.999"),
             valid.replace("USD", "JPY"),
             valid.replace("USD", "EUR"),
@@ -557,7 +562,7 @@ class ApiIntegrationTest {
           .andExpect(status().isBadRequest());
     }
     assertThat(docs.findRaw("ledger").orElseThrow()).isEqualTo(saved);
-    // 용돈·통화·행 순서가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
+    // 용돈·통화·행 순서·생활비가 생기기 전에 저장한 달도 읽을 수 있어야 화면에서 채울 수 있다.
     // 없앤 shareReceived가 남아 있어도 읽는다.
     docs.saveRaw(
         "ledger",
@@ -565,8 +570,10 @@ class ApiIntegrationTest {
             .replace("\"defaultAllowance\":500000,\"defaultRent\":300000,", "")
             .replace("\"allowance\":500000,\"allowanceReceived\":false,", "\"shareReceived\":true,")
             .replace("\"currency\":\"USD\",", "")
-            .replace(",\"rowOrder\":[\"i\",\"wage\"]", ""));
-    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("llowance", "defaultRent", "currency", "rowOrder");
+            .replace(",\"rowOrder\":[\"i\",\"wage\"]", "")
+            .replace(",\"livingBudget\":400000,\"livingDone\":false", "")
+            .replace(",\"spendings\":[{\"id\":\"p\",\"name\":\"시장\",\"amount\":12000}]", ""));
+    assertThat(docs.findRaw("ledger").orElseThrow()).doesNotContain("llowance", "defaultRent", "currency", "rowOrder", "living", "spendings");
     mvc.perform(get("/api/ledger").header(SecurityConfig.CLIENT_HEADER, LAN))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.months[1].month").value("2026-12"));

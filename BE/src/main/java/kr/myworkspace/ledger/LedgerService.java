@@ -41,7 +41,8 @@ public class LedgerService {
           Stream.of(
                   month.bills().stream().map(Ledger.Entry::id),
                   month.subscriptions().stream().map(Ledger.Subscription::id),
-                  month.items().stream().map(Ledger.Item::id))
+                  month.items().stream().map(Ledger.Item::id),
+                  month.spendings().stream().map(Ledger.Spending::id))
               .flatMap(s -> s)
               .allMatch(ids::add),
           "항목 식별자가 중복됩니다.");
